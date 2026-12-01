@@ -1,0 +1,7 @@
+openai-agents==0.15.1
+openai==2.34.0
+gradio==6.14.0
+pydantic==2.13.3
+python-dotenv==1.2.2
+requests==2.33.1
+pytest==9.2.0

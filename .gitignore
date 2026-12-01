@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.gradio/
+.DS_Store
+
+# Local logs from manual runs; logs for submission go under results/
+logs/
+
+# Submission file (holds student IDs), not part of the repo
+submission.txt
