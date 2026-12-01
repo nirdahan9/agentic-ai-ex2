@@ -1,0 +1,184 @@
+{
+  "saved_at": "2026-12-01T13:41:05.327446+00:00",
+  "conversation_id": "c-fac0a0d1",
+  "research_id": "4ff5f9208e0a",
+  "status": "cancelled",
+  "failure_reason": "",
+  "original_request": "Research AI agents in vocational training",
+  "updated_request": "Research AI agents in vocational training, proceeding on explicit assumptions for unspecified scope details.",
+  "clarifications": [
+    {
+      "question_id": "q-5105e355",
+      "point": "A",
+      "questions": [
+        "What is your main goal for this research?",
+        "What geographic scope should I focus on?",
+        "What time range do you want emphasized?"
+      ],
+      "kind": "assume",
+      "answer": "",
+      "plan_version": null,
+      "context": "I can research AI agents in vocational training, but a few scope details will change which sources and comparisons I use."
+    },
+    {
+      "question_id": "q-255e5806",
+      "point": "B",
+      "questions": [
+        "Should I keep the plan broad across all three topics, or narrow it before searching?"
+      ],
+      "kind": "approve_plan",
+      "answer": "",
+      "plan_version": 1,
+      "context": "I drafted a plan based on explicit assumptions: a global overview for a general professional audience, focused mainly on the last 5 years.\n\n**Plan version 1**\nResearch question: What are the current uses of AI agents in vocational training worldwide, especially in the last 5 years (2021–2026), and what are the key examples, benefits, risks, and emerging practices relevant to a general professional audience, with well-documented regional examples where available?\nTopics: Current uses and examples of AI agents in vocational training; Benefits and risks of AI agents in vocational training; Emerging practices and implementation trends\nProposed searches:\n- [Current uses and examples of AI agents in vocational training] AI agents vocational training examples 2021 2022 2023 2024 2025 2026 global workforce education - Identify concrete, well-documented examples of AI agents being used in vocational training across regions and settings, to ground the overview in current practice.\n- [Current uses and examples of AI agents in vocational training] AI agents vocational education and training use cases simulation tutoring assessment apprenticeship global 2021..2026 - Find evidence on how AI agents are being applied in skills training, apprenticeship support, simulations, tutoring, assessment, and career guidance in vocational education and training.\n- [Benefits and risks of AI agents in vocational training] benefits risks AI agents vocational training personalized learning bias privacy accessibility outcomes 2021..2026 - Gather research and practitioner sources on the advantages and limitations of AI agents in vocational training, including learning outcomes, personalization, accessibility, bias, privacy, and labor-market implications.\n- [Emerging practices and implementation trends] emerging practices AI agents vocational training governance human oversight implementation guidance 2021..2026 - Identify recent guidance, implementation models, and emerging practices for deploying AI agents in vocational training programs, including human oversight, governance, and evaluation.\n- [Current uses and examples of AI agents in vocational training] regional case studies AI agents vocational training Europe North America Asia Pacific Latin America Africa 2021..2026 - Locate notable regional case studies and reports from major regions to ensure the global overview includes well-documented examples from Europe, North America, Asia-Pacific, and other regions where available."
+    }
+  ],
+  "plan": {
+    "research_question": "What are the current uses of AI agents in vocational training worldwide, especially in the last 5 years (2021–2026), and what are the key examples, benefits, risks, and emerging practices relevant to a general professional audience, with well-documented regional examples where available?",
+    "topics": [
+      "Current uses and examples of AI agents in vocational training",
+      "Benefits and risks of AI agents in vocational training",
+      "Emerging practices and implementation trends"
+    ],
+    "searches": [
+      {
+        "reason": "Identify concrete, well-documented examples of AI agents being used in vocational training across regions and settings, to ground the overview in current practice.",
+        "query": "AI agents vocational training examples 2021 2022 2023 2024 2025 2026 global workforce education",
+        "topic": "Current uses and examples of AI agents in vocational training"
+      },
+      {
+        "reason": "Find evidence on how AI agents are being applied in skills training, apprenticeship support, simulations, tutoring, assessment, and career guidance in vocational education and training.",
+        "query": "AI agents vocational education and training use cases simulation tutoring assessment apprenticeship global 2021..2026",
+        "topic": "Current uses and examples of AI agents in vocational training"
+      },
+      {
+        "reason": "Gather research and practitioner sources on the advantages and limitations of AI agents in vocational training, including learning outcomes, personalization, accessibility, bias, privacy, and labor-market implications.",
+        "query": "benefits risks AI agents vocational training personalized learning bias privacy accessibility outcomes 2021..2026",
+        "topic": "Benefits and risks of AI agents in vocational training"
+      },
+      {
+        "reason": "Identify recent guidance, implementation models, and emerging practices for deploying AI agents in vocational training programs, including human oversight, governance, and evaluation.",
+        "query": "emerging practices AI agents vocational training governance human oversight implementation guidance 2021..2026",
+        "topic": "Emerging practices and implementation trends"
+      },
+      {
+        "reason": "Locate notable regional case studies and reports from major regions to ensure the global overview includes well-documented examples from Europe, North America, Asia-Pacific, and other regions where available.",
+        "query": "regional case studies AI agents vocational training Europe North America Asia Pacific Latin America Africa 2021..2026",
+        "topic": "Current uses and examples of AI agents in vocational training"
+      }
+    ]
+  },
+  "plan_version": 1,
+  "approved_plan_version": 1,
+  "user_approved_version": 1,
+  "approved_topics": [
+    "Current uses and examples of AI agents in vocational training",
+    "Benefits and risks of AI agents in vocational training",
+    "Emerging practices and implementation trends"
+  ],
+  "pending_question": null,
+  "outcomes": [],
+  "sources": [],
+  "report": null,
+  "report_version": 0,
+  "report_cited_ids": [],
+  "pending_send": null,
+  "sends": [],
+  "usage": {
+    "searches": 5,
+    "clarification_rounds": 2,
+    "retries": 0,
+    "manager_runs": 3,
+    "inner_agent_runs": 6,
+    "requests": 5,
+    "input_tokens": 13919,
+    "output_tokens": 1348
+  },
+  "limits": {
+    "max_searches": 15,
+    "max_clarification_rounds": 5,
+    "max_retries": 3,
+    "max_manager_runs": 10,
+    "manager_max_turns": 15,
+    "inner_max_turns": 4
+  },
+  "decisions": [
+    {
+      "step": 1,
+      "action": "ask_user",
+      "rationale": "The request is broad and the goal, geography, and time frame will change the plan and searches.",
+      "input_summary": "point=A; questions=['What is your main goal for this research?', 'What geographic scope should I focus on?', 'What time range do you want emphasized?']",
+      "output_summary": "waiting for answer to q-5105e355",
+      "status": "ok"
+    },
+    {
+      "step": 2,
+      "action": "plan_research",
+      "rationale": "The user authorized explicit assumptions, so the next step is to turn them into a concrete research plan.",
+      "input_summary": "request='Research AI agents in vocational training, proceeding on explicit assumptions for unspecified scope details.'; constraints=['Assumption: the goal is to provide an overview of current uses, key examples, benefits, risks, and emerging practices for a general professional audience.', 'Assumption: the geographic scope is global, while noting especially well-documented examples from major regions where available.', 'Assumption: emphasize developments from the last 5 years unless older sources are needed for background.']; clarifications=3; feedback=''",
+      "output_summary": "v1; approved=False; question='What are the current uses of AI agents in vocational training worldwide, especially in the last 5 years (2021–2026), and what are the key examples, benefits, risks, and emerging practices relevant to a general professional audience, with well-documented regional examples where available?'; topics=['Current uses and examples of AI agents in vocational training', 'Benefits and risks of AI agents in vocational training', 'Emerging practices and implementation trends']; searches=['AI agents vocational training examples 2021 2022 2023 2024 2025 2026 global workforce education', 'AI agents vocational education and training use cases simulation tutoring assessment apprenticeship global 2021..2026', 'benefits risks AI agents vocational training personalized learning bias privacy accessibility outcomes 2021..2026', 'emerging practices AI agents vocational training governance human oversight implementation guidance 2021..2026', 'regional case studies AI agents vocational training Europe North America Asia Pacific Latin America Africa 2021..2026']",
+      "status": "ok"
+    },
+    {
+      "step": 3,
+      "action": "ask_user",
+      "rationale": "The plan needs user review before any search can begin.",
+      "input_summary": "point=B; questions=['Should I keep the plan broad across all three topics, or narrow it before searching?']",
+      "output_summary": "waiting for answer to q-255e5806",
+      "status": "ok"
+    }
+  ],
+  "manager_history": [
+    {
+      "content": "Research AI agents in vocational training",
+      "role": "user"
+    },
+    {
+      "arguments": "{\"point\":\"A\",\"context\":\"I can research AI agents in vocational training, but a few scope details will change which sources and comparisons I use.\",\"questions\":[{\"text\":\"What is your main goal for this research?\",\"options\":[\"Overview of current uses\",\"Best practices for implementation\",\"Market/landscape of vendors and tools\",\"Evidence of effectiveness and outcomes\",\"Policy/regulation implications\"]},{\"text\":\"What geographic scope should I focus on?\",\"options\":[\"Global\",\"US\",\"Europe\",\"UK\",\"Germany\",\"Other specific country/region\"]},{\"text\":\"What time range do you want emphasized?\",\"options\":[\"Last 2 years\",\"Last 5 years\",\"No time preference\"]}],\"rationale\":\"The request is broad and the goal, geography, and time frame will change the plan and searches.\"}",
+      "call_id": "call_03983512db504b5caf9e77680bd893d6",
+      "name": "ask_user",
+      "type": "function_call",
+      "id": "fc_087a23fd4cb595c4006b0ece59000c87d2a524ae42f28656fc",
+      "status": "completed"
+    },
+    {
+      "call_id": "call_03983512db504b5caf9e77680bd893d6",
+      "output": "{\"research_id\":\"4ff5f9208e0a\",\"question_id\":\"q-5105e355\",\"request\":{\"point\":\"A\",\"context\":\"I can research AI agents in vocational training, but a few scope details will change which sources and comparisons I use.\",\"questions\":[{\"text\":\"What is your main goal for this research?\",\"options\":[\"Overview of current uses\",\"Best practices for implementation\",\"Market/landscape of vendors and tools\",\"Evidence of effectiveness and outcomes\",\"Policy/regulation implications\"]},{\"text\":\"What geographic scope should I focus on?\",\"options\":[\"Global\",\"US\",\"Europe\",\"UK\",\"Germany\",\"Other specific country/region\"]},{\"text\":\"What time range do you want emphasized?\",\"options\":[\"Last 2 years\",\"Last 5 years\",\"No time preference\"]}]},\"plan_version\":null}",
+      "type": "function_call_output"
+    },
+    {
+      "role": "user",
+      "content": "User reply to question q-5105e355 (point A): the user asks you to proceed on explicit assumptions for the open questions ['What is your main goal for this research?', 'What geographic scope should I focus on?', 'What time range do you want emphasized?']."
+    },
+    {
+      "arguments": "{\"updated_request\":\"Research AI agents in vocational training, proceeding on explicit assumptions for unspecified scope details.\",\"constraints\":[\"Assumption: the goal is to provide an overview of current uses, key examples, benefits, risks, and emerging practices for a general professional audience.\",\"Assumption: the geographic scope is global, while noting especially well-documented examples from major regions where available.\",\"Assumption: emphasize developments from the last 5 years unless older sources are needed for background.\"],\"clarifications\":[\"What is your main goal for this research? -> Proceed on explicit assumption: overview of current uses, key examples, benefits, risks, and emerging practices for a general professional audience.\",\"What geographic scope should I focus on? -> Proceed on explicit assumption: global, with notable regional examples where available.\",\"What time range do you want emphasized? -> Proceed on explicit assumption: last 5 years, with older background only if needed.\"],\"plan_feedback\":\"\",\"rationale\":\"The user authorized explicit assumptions, so the next step is to turn them into a concrete research plan.\"}",
+      "call_id": "call_Za5YoShyQfxwq5QOAw5KxzKf",
+      "name": "plan_research",
+      "type": "function_call",
+      "id": "fc_087a23fd4cb595c4006b0ece5e576087d2aa8e7606ef88761e",
+      "status": "completed"
+    },
+    {
+      "call_id": "call_Za5YoShyQfxwq5QOAw5KxzKf",
+      "output": "{\"plan_version\":1,\"approved\":false,\"approval_note\":\"Not approved yet: present this plan to the user at point B before any search.\",\"plan\":{\"research_question\":\"What are the current uses of AI agents in vocational training worldwide, especially in the last 5 years (2021–2026), and what are the key examples, benefits, risks, and emerging practices relevant to a general professional audience, with well-documented regional examples where available?\",\"topics\":[\"Current uses and examples of AI agents in vocational training\",\"Benefits and risks of AI agents in vocational training\",\"Emerging practices and implementation trends\"],\"searches\":[{\"reason\":\"Identify concrete, well-documented examples of AI agents being used in vocational training across regions and settings, to ground the overview in current practice.\",\"query\":\"AI agents vocational training examples 2021 2022 2023 2024 2025 2026 global workforce education\",\"topic\":\"Current uses and examples of AI agents in vocational training\"},{\"reason\":\"Find evidence on how AI agents are being applied in skills training, apprenticeship support, simulations, tutoring, assessment, and career guidance in vocational education and training.\",\"query\":\"AI agents vocational education and training use cases simulation tutoring assessment apprenticeship global 2021..2026\",\"topic\":\"Current uses and examples of AI agents in vocational training\"},{\"reason\":\"Gather research and practitioner sources on the advantages and limitations of AI agents in vocational training, including learning outcomes, personalization, accessibility, bias, privacy, and labor-market implications.\",\"query\":\"benefits risks AI agents vocational training personalized learning bias privacy accessibility outcomes 2021..2026\",\"topic\":\"Benefits and risks of AI agents in vocational training\"},{\"reason\":\"Identify recent guidance, implementation models, and emerging practices for deploying AI agents in vocational training programs, including human oversight, governance, and evaluation.\",\"query\":\"emerging practices AI agents vocational training governance human oversight implementation guidance 2021..2026\",\"topic\":\"Emerging practices and implementation trends\"},{\"reason\":\"Locate notable regional case studies and reports from major regions to ensure the global overview includes well-documented examples from Europe, North America, Asia-Pacific, and other regions where available.\",\"query\":\"regional case studies AI agents vocational training Europe North America Asia Pacific Latin America Africa 2021..2026\",\"topic\":\"Current uses and examples of AI agents in vocational training\"}]}}",
+      "type": "function_call_output"
+    },
+    {
+      "arguments": "{\"point\":\"B\",\"context\":\"I drafted a plan based on explicit assumptions: a global overview for a general professional audience, focused mainly on the last 5 years.\",\"questions\":[{\"text\":\"Should I keep the plan broad across all three topics, or narrow it before searching?\",\"options\":[\"Keep all three topics\",\"Focus on current uses and examples only\",\"Focus on benefits and risks only\",\"Focus on implementation trends only\"]}],\"rationale\":\"The plan needs user review before any search can begin.\"}",
+      "call_id": "call_9EITCPZtzfR8KcCwNU5tQdIq",
+      "name": "ask_user",
+      "type": "function_call",
+      "id": "fc_087a23fd4cb595c4006b0ece6857f087d286d649b8b7bc7734",
+      "status": "completed"
+    },
+    {
+      "call_id": "call_9EITCPZtzfR8KcCwNU5tQdIq",
+      "output": "{\"research_id\":\"4ff5f9208e0a\",\"question_id\":\"q-255e5806\",\"request\":{\"point\":\"B\",\"context\":\"I drafted a plan based on explicit assumptions: a global overview for a general professional audience, focused mainly on the last 5 years.\\n\\n**Plan version 1**\\nResearch question: What are the current uses of AI agents in vocational training worldwide, especially in the last 5 years (2021–2026), and what are the key examples, benefits, risks, and emerging practices relevant to a general professional audience, with well-documented regional examples where available?\\nTopics: Current uses and examples of AI agents in vocational training; Benefits and risks of AI agents in vocational training; Emerging practices and implementation trends\\nProposed searches:\\n- [Current uses and examples of AI agents in vocational training] AI agents vocational training examples 2021 2022 2023 2024 2025 2026 global workforce education - Identify concrete, well-documented examples of AI agents being used in vocational training across regions and settings, to ground the overview in current practice.\\n- [Current uses and examples of AI agents in vocational training] AI agents vocational education and training use cases simulation tutoring assessment apprenticeship global 2021..2026 - Find evidence on how AI agents are being applied in skills training, apprenticeship support, simulations, tutoring, assessment, and career guidance in vocational education and training.\\n- [Benefits and risks of AI agents in vocational training] benefits risks AI agents vocational training personalized learning bias privacy accessibility outcomes 2021..2026 - Gather research and practitioner sources on the advantages and limitations of AI agents in vocational training, including learning outcomes, personalization, accessibility, bias, privacy, and labor-market implications.\\n- [Emerging practices and implementation trends] emerging practices AI agents vocational training governance human oversight implementation guidance 2021..2026 - Identify recent guidance, implementation models, and emerging practices for deploying AI agents in vocational training programs, including human oversight, governance, and evaluation.\\n- [Current uses and examples of AI agents in vocational training] regional case studies AI agents vocational training Europe North America Asia Pacific Latin America Africa 2021..2026 - Locate notable regional case studies and reports from major regions to ensure the global overview includes well-documented examples from Europe, North America, Asia-Pacific, and other regions where available.\",\"questions\":[{\"text\":\"Should I keep the plan broad across all three topics, or narrow it before searching?\",\"options\":[\"Keep all three topics\",\"Focus on current uses and examples only\",\"Focus on benefits and risks only\",\"Focus on implementation trends only\"]}]},\"plan_version\":1}",
+      "type": "function_call_output"
+    },
+    {
+      "role": "user",
+      "content": "User reply to question q-255e5806 (point B): the user APPROVED plan version 1. Approved topics: ['Current uses and examples of AI agents in vocational training', 'Benefits and risks of AI agents in vocational training', 'Emerging practices and implementation trends']. You may now search within these topics."
+    }
+  ],
+  "evidence_type": "mock_search"
+}

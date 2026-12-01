@@ -504,6 +504,7 @@ async def write_report(ctx: RunContextWrapper[ResearchState], research_question:
     state.report_cited_ids = cited
     state.report_version += 1
     state.report_after_clarifications = len(state.clarifications)
+    state.report_after_findings = state.successful_findings
     _, stripped = strip_code_sections(report.markdown_report)
     note = f"; removed writer sections {stripped} (added by code)" if stripped else ""
     state.log_decision("write_report", rationale, input_summary, f"v{state.report_version}; cites {cited}{note}; summary={report.short_summary!r}", "ok")
@@ -608,7 +609,7 @@ async def send_report(ctx: RunContextWrapper[ResearchState], rationale: str) -> 
     if blocked := _pending_block(ctx, "send_report", rationale, input_summary):
         return blocked
     if not state.report_is_current:
-        return _refuse(state, "send_report", rationale, input_summary, "blocked", "There is no current report to send; write the report first.")
+        return _refuse(state, "send_report", rationale, input_summary, "blocked", "There is no current report to send: findings or answers arrived after the last report (or none was written). Call write_report again first.")
     if any(record.report_version == state.report_version for record in state.sends):
         return _refuse(state, "send_report", rationale, input_summary, "blocked", f"Report version {state.report_version} was already offered for sending; finish now.")
     mode, recipient, channel = email_settings()

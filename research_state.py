@@ -41,6 +41,7 @@ class ResearchState:
     clarifications: list[Clarification] = field(default_factory=list)
     status: Literal["working", "waiting", "completed", "cancelled", "failed"] = "working"
     report_after_clarifications: int = 0  # how many clarifications existed when the report was written
+    report_after_findings: int = 0  # how many successful findings existed when the report was written
     outcomes: list[SearchOutcome] = field(default_factory=list)
     sources: dict[str, Source] = field(default_factory=dict)  # source_id -> Source
     pending_question: PendingQuestion | None = None
@@ -59,8 +60,14 @@ class ResearchState:
 
     @property
     def report_is_current(self) -> bool:
-        """A report written before the user's latest answer does not reflect that answer."""
-        return self.report is not None and self.report_after_clarifications == len(self.clarifications)
+        """A report is current only if it was written after the user's latest answer and after the latest
+        successful finding (findings gathered after it are not in it)."""
+        return (self.report is not None and self.report_after_clarifications == len(self.clarifications)
+                and self.report_after_findings == self.successful_findings)
+
+    @property
+    def successful_findings(self) -> int:
+        return sum(1 for o in self.outcomes if o.status == "success")
 
     @property
     def plan_is_approved(self) -> bool:

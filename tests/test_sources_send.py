@@ -83,6 +83,7 @@ async def test_the_users_assumptions_appear_in_the_report(inner_runner):
 def report_ready_state():
     state = state_with_findings()
     state.report, state.report_version, state.report_cited_ids = report(), 1, ["S1"]
+    state.report_after_findings = state.successful_findings  # written after all current findings
     return state
 
 

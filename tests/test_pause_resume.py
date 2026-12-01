@@ -433,3 +433,34 @@ def test_a_completed_research_that_hit_a_limit_says_so():
     session.state.usage.searches = session.state.limits.max_searches
     rendered = session.render()
     assert "Run limits were reached" in rendered and "What is missing" in rendered
+
+
+
+# ---------- section 5 review: an out-of-date report is never a success ----------
+
+async def test_findings_after_the_report_make_it_out_of_date_and_the_research_fails_with_an_explanation(use_model):
+    from test_tools import REPORT
+    model = ScriptedModel([
+        [tool_call("write_report", "w1", research_question="q", focus_notes="", rationale="enough")],
+        [tool_call("search_web", "s1", searches=[PLAN.searches[1].model_dump()], rationale="one more")],
+        [text_message("I can't produce a credible report from this source set.")],
+    ])
+    use_model(model, {"Writer Agent": lambda _: result(REPORT), "Search Agent": search_ok})
+    session = SessionRegistry().create("r")
+    session.state = approved_state(PLAN)
+    s1 = session.state.register_source("Page", "https://e.example/1", "q")
+    session.state.outcomes.append(SearchOutcome(query="q", topic="teaching", status="success", summary="s", sources=[s1]))
+    updates = await drain(session.start())
+    assert session.state.report is not None and not session.state.report_is_current
+    assert session.state.status == "failed" and "credible report" in session.state.failure_reason
+    assert "before later findings" in updates[-1]
+
+
+def test_a_report_written_after_all_findings_is_current():
+    from test_tools import REPORT
+    state = approved_state(PLAN)
+    state.outcomes.append(SearchOutcome(query="q", topic="teaching", status="success", summary="s", sources=[]))
+    state.report, state.report_after_findings = REPORT, 1
+    assert state.report_is_current
+    state.outcomes.append(SearchOutcome(query="q2", topic="teaching", status="failed", summary="", sources=[]))
+    assert state.report_is_current  # a failed search adds no finding

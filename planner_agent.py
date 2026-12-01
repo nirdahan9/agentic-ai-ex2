@@ -17,7 +17,10 @@ and the clarifications the user has given so far. Produce a research plan:
 - searches: at most {HOW_MANY_SEARCHES} web searches. Each search belongs to one topic (copy the topic
   name exactly as it appears in topics), and its
   reason explains briefly what role it plays in answering the question.
-Every clarification must be visible in the research question and in the queries. Do not add scope
+Every clarification must be visible in the research question and in the queries. Turn a relative time
+range (for example "last three years") into concrete years using today's date, and keep the time range
+exactly as the user set it: when revising a plan, keep the same years as the previous plan unless the
+user's feedback changes the time range. Do not add scope
 the user did not ask for. If you receive a previous plan and feedback on it, revise that plan
 according to the feedback instead of starting from scratch: keep the exact topic names of the topics
 that remain, drop the topics the user removed, and add a new topic only if the user asked for it.

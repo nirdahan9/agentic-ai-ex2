@@ -106,7 +106,7 @@ def summarize_progress(state: ResearchState) -> str:
     if state.report is None:
         missing.append("No report was written.")
     elif not state.report_is_current:
-        missing.append("The report was written before your latest answer and does not reflect it.")
+        missing.append("The report was written before your latest answer or before later findings, so it does not reflect them.")
     else:
         done.append("A report was written.")
     u, lim = state.usage, state.limits
@@ -173,7 +173,7 @@ class ResearchSession:
 
         clarification = Clarification(
             question_id=pending.question_id, point=point, questions=[q.text for q in pending.request.questions],
-            kind=kind, answer=text, plan_version=pending.plan_version,
+            kind=kind, answer=text, plan_version=pending.plan_version, context=pending.request.context,
         )
         state.clarifications.append(clarification)
         state.pending_question = None
@@ -266,6 +266,7 @@ class ResearchSession:
             self.state.clarifications.append(Clarification(
                 question_id=pending.question_id, point=pending.request.point,
                 questions=[q.text for q in pending.request.questions], kind="cancel", answer="", plan_version=pending.plan_version,
+                context=pending.request.context,
             ))
             self.state.pending_question = None
 
@@ -361,7 +362,7 @@ class ResearchSession:
         elif state.report_is_current:
             state.status = "completed"
         elif state.report is not None:
-            self._fail(f"The manager stopped without updating the report after your latest answer: {final_output}")
+            self._fail(f"The manager stopped without a report that reflects your latest answer and all findings: {final_output}")
         else:
             self._fail(f"The manager finished without a report: {final_output}")
 

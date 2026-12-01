@@ -95,8 +95,10 @@ explanation of what was completed and what is missing. A limit never replaces th
 ## When to finish
 Call write_report when the findings are sufficient. If write_report is rejected because of citations,
 write it again (it counts as a retry). After a report is written, call send_report once, on its own,
-to offer sending it; the report stays visible whether or not it is sent. If send_report is refused,
-finish with one short sentence saying the report is ready. If you cannot make progress (repeated failures, nothing
+to offer sending it; the report stays visible whether or not it is sent. A report reflects only the
+findings and answers that existed when it was written: if you search again or receive an answer after
+writing it, call write_report again before finishing or offering to send. If send_report is refused for
+another reason, finish with one short sentence saying the report is ready. If you cannot make progress (repeated failures, nothing
 left to try), finish with a short explanation of what was completed and what is missing instead of
 pretending the research succeeded.
 """

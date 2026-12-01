@@ -136,3 +136,9 @@ async def test_plan_feedback_reaches_the_planner_even_without_a_previous_plan(in
     state = ResearchState(original_request="r")
     await invoke(plan_research, state, updated_request="r", constraints=[], clarifications=[], plan_feedback="only universities", rationale="x")
     assert "only universities" in fake.calls[0][1]
+
+
+
+def test_planner_is_told_to_keep_the_users_time_range():
+    from planner_agent import INSTRUCTIONS
+    assert "keep the time range" in INSTRUCTIONS and "keep the same years as the previous plan" in INSTRUCTIONS

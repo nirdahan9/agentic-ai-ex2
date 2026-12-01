@@ -41,6 +41,7 @@ class Clarification(BaseModel):
     kind: AnswerKind = Field(description="answer: free text or a chosen option; approve_plan: the user clicked approve for plan_version; assume: proceed on explicit assumptions; cancel: stop the research.")
     answer: str
     plan_version: int | None = None
+    context: str = Field(default="", description="The context shown with the questions (for point B, the plan), kept for the transcript.")
 
 
 class DecisionRecord(BaseModel):
