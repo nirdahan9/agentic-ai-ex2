@@ -11,3 +11,6 @@ logs/
 
 # Submission file (holds student IDs), not part of the repo
 submission.txt
+
+# Demo video (submitted separately)
+video/

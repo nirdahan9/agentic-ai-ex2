@@ -196,7 +196,7 @@ async def plan_research(
     question_changed = normalize_topic(plan.research_question) != normalize_topic(state.approved_research_question)
     if state.approved_topics and not new_topics_outside_scope and not question_changed:
         # Same research question and only approved topics: query refinement inside the approved scope keeps
-        # the approval (assignment 2B). Any other change needs the user's approval again (user decision).
+        # the approval (assignment 2B). Any other change needs the user's approval again.
         state.approved_plan_version = state.plan_version
         state.approved_topics = list(plan.topics)
         note = "Approved: same research question and every topic is inside the scope the user already approved."

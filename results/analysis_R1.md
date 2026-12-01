@@ -76,6 +76,5 @@ How the answers changed the plan:
 - **What is guaranteed:** every URL in the report was returned by the search, and every cited ID is a saved source. Both are checked in code.
 - **What is not guaranteed:** that each sentence's claim appears on the page it cites. This was not verified, and it is a limitation of using search summaries as findings.
 
-**Effect of the time-window fix.**
-- An earlier run of R1 (before the fix; not kept in `results/`, since a rerun replaces the run's folder) narrowed "last three years" to 2023–2025 in the revised plan.
-- In this run both v1 and v2 use 2024–2026, and the report states the window as an assumption.
+**Time window.**
+- Both v1 and v2 use 2024–2026 for "last three years", and the report states the window as an assumption.

@@ -21,7 +21,6 @@ The app asks clarifying questions at three points: before the plan, on the plan,
 | **The two final reports** (real search) | [R1 general request](results/real/R1_general/report.md) · [R2 detailed request](results/real/R2_detailed/report.md) |
 | **Effect of the clarifications** (run R1) | [results/analysis_R1.md](results/analysis_R1.md) |
 | **Clarification transcripts and tool-call logs** | `transcript.md` and `tool_log.md` in every run folder under [results/](results/) |
-| **Demo video script** | [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) |
 
 ## Setup and run
 

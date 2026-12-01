@@ -436,7 +436,7 @@ def test_a_completed_research_that_hit_a_limit_says_so():
 
 
 
-# ---------- section 5 review: an out-of-date report is never a success ----------
+# ---------- an out-of-date report is never a success ----------
 
 async def test_findings_after_the_report_make_it_out_of_date_and_the_research_fails_with_an_explanation(use_model):
     from test_tools import REPORT
