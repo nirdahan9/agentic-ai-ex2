@@ -121,3 +121,10 @@ def approved_state(plan, request: str = "r") -> ResearchState:
     state.plan, state.plan_version, state.approved_plan_version, state.approved_topics = plan, 1, 1, list(plan.topics)
     state.approved_research_question = plan.research_question
     return state
+
+
+@pytest.fixture(autouse=True)
+def _logs_to_tmp(tmp_path, monkeypatch):
+    """Session logs written during tests go to a temporary directory, never to ./logs."""
+    import research_manager
+    monkeypatch.setattr(research_manager, "LOG_DIR", tmp_path / "logs")

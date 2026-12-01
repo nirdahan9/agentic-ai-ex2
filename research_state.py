@@ -9,8 +9,9 @@ from dataclasses import dataclass, field
 
 from typing import Literal
 
-from contracts import Clarification, DecisionRecord, PendingQuestion
+from contracts import Clarification, DecisionRecord, PendingQuestion, UsageCounters
 from planner_agent import WebSearchPlan
+from run_limits import DEFAULT_LIMITS, RunLimits
 from search_agent import SearchOutcome, Source
 from writer_agent import ReportData
 
@@ -24,6 +25,12 @@ def normalize_topic(text: str) -> str:
 class ResearchState:
     original_request: str
     research_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    conversation_id: str = ""
+    limits: RunLimits = field(default_factory=lambda: DEFAULT_LIMITS)
+    usage: UsageCounters = field(default_factory=UsageCounters)
+    failure_reason: str = ""
+    failed_queries: set[str] = field(default_factory=set)  # normalized queries that failed or came back empty
+    failed_actions: set[str] = field(default_factory=set)  # planner/writer tools whose last call failed
     updated_request: str = ""
     plan: WebSearchPlan | None = None
     plan_version: int = 0  # increases with every plan_research call
@@ -34,11 +41,6 @@ class ResearchState:
     clarifications: list[Clarification] = field(default_factory=list)
     status: Literal["working", "waiting", "completed", "cancelled", "failed"] = "working"
     report_after_clarifications: int = 0  # how many clarifications existed when the report was written
-
-    @property
-    def report_is_current(self) -> bool:
-        """A report written before the user's latest answer does not reflect that answer."""
-        return self.report is not None and self.report_after_clarifications == len(self.clarifications)
     outcomes: list[SearchOutcome] = field(default_factory=list)
     sources: dict[str, Source] = field(default_factory=dict)  # source_id -> Source
     pending_question: PendingQuestion | None = None
@@ -50,6 +52,11 @@ class ResearchState:
     def __post_init__(self) -> None:
         if not self.updated_request:
             self.updated_request = self.original_request
+
+    @property
+    def report_is_current(self) -> bool:
+        """A report written before the user's latest answer does not reflect that answer."""
+        return self.report is not None and self.report_after_clarifications == len(self.clarifications)
 
     @property
     def plan_is_approved(self) -> bool:

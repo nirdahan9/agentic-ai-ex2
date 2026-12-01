@@ -83,6 +83,13 @@ empty (rephrase the query rather than repeating it), when sources contradict eac
 that matters, or when the user's answer opened a direction that the findings do not cover yet.
 Do not repeat a query that already succeeded.
 
+## Run limits
+The research has limits on searches, clarification rounds, retries and manager runs. Tool results
+that start with "Run limit reached" mean that action is no longer possible: never retry it. Continue
+with what is still allowed: if the current plan is approved and there are findings, write the report
+and state in focus_notes which parts are missing because of the limit; otherwise finish with a short
+explanation of what was completed and what is missing. A limit never replaces the user's approval.
+
 ## When to finish
 Call write_report when the findings are sufficient. After the report is written, finish with one
 short sentence saying the report is ready. If you cannot make progress (repeated failures, nothing

@@ -78,6 +78,33 @@ def _log_rejected_call(action: str):
     return handler
 
 
+async def _run_inner(state: ResearchState, agent, message: str):
+    """Run one inner lab agent with the research's turn limit, counting the run and its token usage."""
+    state.usage.inner_agent_runs += 1
+    try:
+        result = await Runner.run(agent, message, max_turns=state.limits.inner_max_turns)
+    except Exception as exc:
+        # A failed run still spent tokens; the SDK keeps them in the exception's run data.
+        state.usage.add_tokens(getattr(getattr(getattr(exc, "run_data", None), "context_wrapper", None), "usage", None))
+        raise
+    state.usage.add_tokens(getattr(getattr(result, "context_wrapper", None), "usage", None))
+    return result
+
+
+def _limit_reached(state: ResearchState, action: str, rationale: str, input_summary: str, reason: str) -> str:
+    return _refuse(state, action, rationale, input_summary, "blocked", f"Run limit reached: {reason}")
+
+
+def _check_retry(state: ResearchState, action: str, rationale: str, input_summary: str) -> str | None:
+    """A planner/writer call right after that tool failed is a retry; retries are limited per research."""
+    if action not in state.failed_actions:
+        return None
+    if state.usage.retries >= state.limits.max_retries:
+        return _limit_reached(state, action, rationale, input_summary, f"{state.usage.retries}/{state.limits.max_retries} retries used; do not try {action} again.")
+    state.usage.retries += 1
+    return None
+
+
 def extract_citations(result) -> list[tuple[str, str]]:
     """(title, url) pairs from the URL citations the web search actually returned, in order, without duplicates."""
     seen: set[str] = set()
@@ -129,21 +156,27 @@ async def plan_research(
         lines.append(f"Previous plan: {state.plan.model_dump_json()}")
     if plan_feedback:
         lines.append(f"User feedback on the plan: {plan_feedback}")
+    if refused := _check_retry(state, "plan_research", rationale, input_summary):
+        return refused
     try:
-        result = await Runner.run(planner_agent, "\n".join(lines))
+        result = await _run_inner(state, planner_agent, "\n".join(lines))
         plan = WebSearchPlan.model_validate(result.final_output)
     except Exception as exc:  # noqa: BLE001 - reported to the manager, never hidden
+        state.failed_actions.add("plan_research")
         return _refuse(state, "plan_research", rationale, input_summary, "failed", f"Planner failed: {type(exc).__name__}: {exc}")
     if not plan.searches:
+        state.failed_actions.add("plan_research")
         return _refuse(state, "plan_research", rationale, input_summary, "failed", "Planner returned a plan with no searches.")
     unknown_topics = sorted({item.topic for item in plan.searches} - set(plan.topics), key=str)
     known = {normalize_topic(t) for t in plan.topics}
     unknown_topics = [t for t in unknown_topics if normalize_topic(t) not in known]
     if unknown_topics:
+        state.failed_actions.add("plan_research")
         return _refuse(
             state, "plan_research", rationale, input_summary, "failed",
             f"Planner returned searches with topics {unknown_topics} that are not in the plan's topics {plan.topics}; plan again.",
         )
+    state.failed_actions.discard("plan_research")
     proposed = len(plan.searches)
     plan.searches = plan.searches[:HOW_MANY_SEARCHES]
     truncated = f" (planner proposed {proposed} searches; kept the first {HOW_MANY_SEARCHES})" if proposed > HOW_MANY_SEARCHES else ""
@@ -177,7 +210,7 @@ async def plan_research(
 async def _run_one_search(state: ResearchState, item: WebSearchItem) -> SearchOutcome:
     message = f"Search term: {item.query}\nReason for searching: {item.reason}"
     try:
-        result = await Runner.run(search_agent, message)
+        result = await _run_inner(state, search_agent, message)
     except Exception as exc:  # noqa: BLE001 - becomes a 'failed' outcome
         return SearchOutcome(query=item.query, topic=item.topic, status="failed", summary="", sources=[], error=f"{type(exc).__name__}: {exc}")
     summary = str(result.final_output or "").strip()
@@ -217,7 +250,27 @@ async def search_web(ctx: RunContextWrapper[ResearchState], searches: list[WebSe
             state, "search_web", rationale, input_summary, "blocked",
             f"Topics {outside} are outside the approved scope {state.approved_topics}. Use an approved topic, or revise the plan and get approval.",
         )
+    used, limit = state.usage.searches, state.limits.max_searches
+    if used + len(searches) > limit:
+        return _limit_reached(
+            state, "search_web", rationale, input_summary,
+            f"{used}/{limit} searches used; this batch needs {len(searches)} and only {limit - used} remain.",
+        )
+    retries = [s.query for s in searches if normalize_topic(s.query) in state.failed_queries]
+    if retries and state.usage.retries + len(retries) > state.limits.max_retries:
+        return _limit_reached(
+            state, "search_web", rationale, input_summary,
+            f"{state.usage.retries}/{state.limits.max_retries} retries used; {retries} already failed or came back empty. Rephrase or stop.",
+        )
+    state.usage.searches += len(searches)
+    state.usage.retries += len(retries)
     outcomes = list(await asyncio.gather(*(_run_one_search(state, item) for item in searches)))
+    for outcome in outcomes:
+        key = normalize_topic(outcome.query)
+        if outcome.status == "success":
+            state.failed_queries.discard(key)
+        else:
+            state.failed_queries.add(key)
     state.outcomes.extend(outcomes)
     state.log_decision(
         "search_web", rationale, input_summary,
@@ -262,11 +315,15 @@ async def write_report(ctx: RunContextWrapper[ResearchState], research_question:
     if not findings:
         return _refuse(state, "write_report", rationale, input_summary, "blocked", "There are no successful findings inside the approved scope to write from yet.")
     message = f"Research question: {research_question}\nFocus notes: {focus_notes or '(none)'}\n\nFindings:\n{findings}"
+    if refused := _check_retry(state, "write_report", rationale, input_summary):
+        return refused
     try:
-        result = await Runner.run(writer_agent, message)
+        result = await _run_inner(state, writer_agent, message)
         report = ReportData.model_validate(result.final_output)
     except Exception as exc:  # noqa: BLE001
+        state.failed_actions.add("write_report")
         return _refuse(state, "write_report", rationale, input_summary, "failed", f"Writer failed: {type(exc).__name__}: {exc}")
+    state.failed_actions.discard("write_report")
     state.report = report
     state.report_after_clarifications = len(state.clarifications)
     state.log_decision("write_report", rationale, input_summary, f"summary={report.short_summary!r}", "ok")
@@ -311,6 +368,17 @@ async def ask_user(
     repeated = [q.text for q in questions if state.already_asked(q.text)] if point != "B" else []
     if repeated:
         return _refuse(state, "ask_user", rationale, input_summary, "blocked", f"Already asked and answered: {repeated}. Use the earlier answers instead of asking again.")
+    if state.usage.manager_runs >= state.limits.max_manager_runs:
+        return _limit_reached(
+            state, "ask_user", rationale, input_summary,
+            f"{state.usage.manager_runs}/{state.limits.max_manager_runs} manager runs used; there is no run left to act on an answer, so do not ask. Finish and explain what is missing.",
+        )
+    if state.usage.clarification_rounds >= state.limits.max_clarification_rounds:
+        needs_approval = "" if state.plan_is_approved else " The current plan is not approved, so no search or report may run: finish and explain what is missing."
+        return _limit_reached(
+            state, "ask_user", rationale, input_summary,
+            f"{state.usage.clarification_rounds}/{state.limits.max_clarification_rounds} clarification rounds used; you cannot ask the user again.{needs_approval}",
+        )
     plan_version = None
     if point == "B":
         # The plan shown for approval is taken from the state, so the user approves exactly what will be searched.
@@ -324,6 +392,7 @@ async def ask_user(
     request = ClarificationRequest(point=point, context=context, questions=questions)
     pending = PendingQuestion(research_id=state.research_id, question_id=f"q-{uuid.uuid4().hex[:8]}", request=request, plan_version=plan_version)
     state.pending_question = pending
+    state.usage.clarification_rounds += 1  # every question that waits for the user is one round (B included)
     state.log_decision("ask_user", rationale, input_summary, f"waiting for answer to {pending.question_id}", "ok")
     return pending.model_dump_json()
 

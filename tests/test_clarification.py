@@ -174,16 +174,16 @@ async def test_full_clarification_flow_a_then_b_change_then_approve_then_search(
     state = session.state
     assert state.status == "waiting" and state.pending_question.request.point == "A"
 
-    await drain(session.answer(state.pending_question.question_id, "answer", "higher education"))
+    await drain(session.answer(state.research_id, state.pending_question.question_id, "answer", "higher education"))
     assert state.status == "waiting" and state.pending_question.request.point == "B" and state.pending_question.plan_version == 1
     assert "higher education" in str(model.inputs[1])  # the answer reached the same manager's history
 
-    await drain(session.answer(state.pending_question.question_id, "answer", "focus on measurable outcomes in teaching"))
+    await drain(session.answer(state.research_id, state.pending_question.question_id, "answer", "focus on measurable outcomes in teaching"))
     assert state.pending_question.plan_version == 2 and not state.plan_is_approved
     assert "did NOT approve plan version 1" in str(model.inputs[3])
     assert [name for name, _ in inner.calls] == ["Planner Agent", "Planner Agent"]  # no search while waiting
 
-    await drain(session.answer(state.pending_question.question_id, "approve_plan"))
+    await drain(session.answer(state.research_id, state.pending_question.question_id, "approve_plan"))
     assert state.approved_plan_version == 2 and state.approved_topics == ["teaching"]
     assert [name for name, _ in inner.calls][-1] == "Search Agent"
     assert [c.kind for c in state.clarifications] == ["answer", "answer", "approve_plan"]
@@ -204,7 +204,7 @@ async def test_invalid_replies_are_rejected_without_running_the_manager(scripted
         (qid, "approve_plan", "", "Only the plan shown at point B"),
     ]:
         with pytest.raises(InvalidReply, match=message):
-            await drain(session.answer(question_id, kind, text))
+            await drain(session.answer(session.state.research_id, question_id, kind, text))
     assert model.calls == 1 and session.state.pending_question.question_id == qid and session.state.clarifications == []
 
 
@@ -213,7 +213,7 @@ async def test_proceeding_on_assumptions_never_approves_a_plan(scripted_session,
     session.state.plan, session.state.plan_version = PLAN, 1
     await drain(session.start())
     with pytest.raises(InvalidReply, match="does not approve"):
-        await drain(session.answer(session.state.pending_question.question_id, "assume"))
+        await drain(session.answer(session.state.research_id, session.state.pending_question.question_id, "assume"))
     assert not session.state.plan_is_approved
 
 
@@ -223,17 +223,17 @@ async def test_assumptions_at_point_a_are_passed_to_the_manager(scripted_session
         [text_message("ok")],
     ])
     await drain(session.start())
-    await drain(session.answer(session.state.pending_question.question_id, "assume", "assume global scope"))
+    await drain(session.answer(session.state.research_id, session.state.pending_question.question_id, "assume", "assume global scope"))
     assert "proceed on explicit assumptions" in str(model.inputs[1]) and "assume global scope" in str(model.inputs[1])
 
 
 async def test_cancel_ends_the_research_without_running_the_manager_again(scripted_session):
     session, model, _ = scripted_session([[tool_call("ask_user", "c1", point="A", context="c", questions=ONE_Q, rationale="x")]])
     await drain(session.start())
-    updates = await drain(session.answer(session.state.pending_question.question_id, "cancel"))
+    updates = await drain(session.answer(session.state.research_id, session.state.pending_question.question_id, "cancel"))
     assert session.state.status == "cancelled" and model.calls == 1 and "cancelled" in updates[-1]
     with pytest.raises(ValueError):
-        await drain(session.answer("q-any", "answer", "late answer"))
+        await drain(session.answer(session.state.research_id, "q-any", "answer", "late answer"))
 
 
 # ---------- review round 1 regressions ----------
@@ -267,7 +267,7 @@ async def test_approve_with_typed_text_is_refused(scripted_session):
     session.state.plan, session.state.plan_version = PLAN, 1
     await drain(session.start())
     with pytest.raises(InvalidReply, match="clicked Approve plan"):
-        await drain(session.answer(session.state.pending_question.question_id, "approve_plan", "focus on higher education only"))
+        await drain(session.answer(session.state.research_id, session.state.pending_question.question_id, "approve_plan", "focus on higher education only"))
     assert not session.state.plan_is_approved and model.calls == 1
 
 
@@ -281,7 +281,7 @@ async def test_a_report_from_before_the_latest_answer_is_not_shown_as_completed(
     state.outcomes.append(SearchOutcome(query="q", topic="teaching", status="success", summary="s", sources=[]))
     state.report = REPORT  # written before the point-C question
     await drain(session.start())
-    await drain(session.answer(state.pending_question.question_id, "answer", "teaching only"))
+    await drain(session.answer(state.research_id, state.pending_question.question_id, "answer", "teaching only"))
     assert state.status == "failed" and not state.report_is_current
 
 
@@ -351,10 +351,10 @@ async def test_session_chain_approve_then_inherit_then_point_b_suspends_then_cha
     )
     state = session.state
     await drain(session.start())
-    await drain(session.answer(state.pending_question.question_id, "approve_plan"))
+    await drain(session.answer(state.research_id, state.pending_question.question_id, "approve_plan"))
     assert state.user_approved_version == 1 and state.approved_research_question == PLAN.research_question
     assert state.plan_version == 2 and state.pending_question.plan_version == 2  # v2 inherited, then put to the user
     assert not state.plan_is_approved  # asking at B suspended the inherited approval
-    await drain(session.answer(state.pending_question.question_id, "answer", "no, switch to K-12"))
+    await drain(session.answer(state.research_id, state.pending_question.question_id, "answer", "no, switch to K-12"))
     assert "Search Agent" not in [name for name, _ in inner.calls]
     assert state.decisions[-1].action == "search_web" and state.decisions[-1].status == "blocked"

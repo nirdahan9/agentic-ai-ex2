@@ -52,3 +52,24 @@ class DecisionRecord(BaseModel):
     input_summary: str
     output_summary: str
     status: Literal["ok", "failed", "blocked"]
+
+
+class UsageCounters(BaseModel):
+    """Usage of one research. Counters only grow; they accumulate across pauses and resumes."""
+
+    searches: int = 0
+    clarification_rounds: int = 0
+    retries: int = 0
+    manager_runs: int = 0
+    inner_agent_runs: int = 0
+    requests: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    def add_tokens(self, usage) -> None:
+        """Add an SDK Usage object (or anything with the same attributes); missing values count as 0."""
+        if usage is None:
+            return
+        self.requests += getattr(usage, "requests", 0) or 0
+        self.input_tokens += getattr(usage, "input_tokens", 0) or 0
+        self.output_tokens += getattr(usage, "output_tokens", 0) or 0
