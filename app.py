@@ -14,6 +14,7 @@ load_dotenv(override=True)
 # to a stable state and stays limited by the run limits; Cancel stops it).
 # Every handler that touches a session is `async def`, so it runs on the event loop that runs the
 # research (Gradio runs plain `def` handlers on a worker thread, where asyncio objects are not safe).
+# forget_page is the one plain `def`: it only pops a page's entry from _SELECTED and touches no session.
 _BACKGROUND: set[asyncio.Task] = set()
 
 
@@ -71,10 +72,27 @@ def _list(selected: str | None):
     return gr.update(choices=REGISTRY.choices(), value=selected)
 
 
+# The conversation each open page shows (keyed by Gradio's per-page session hash). The timer reads it from
+# here instead of from its own inputs: a tick sent just before New research can run after it, and its inputs
+# would still name the old conversation, so the page would switch back until the user clicked again.
+_SELECTED: dict[str, str | None] = {}
+
+
+def _page(request: gr.Request | None) -> str | None:
+    return getattr(request, "session_hash", None)
+
+
+def _select(request: gr.Request | None, conversation_id: str | None) -> None:
+    if _page(request):
+        _SELECTED[_page(request)] = conversation_id
+
+
 async def start_research(query: str, request: gr.Request | None = None):
-    if not query.strip():
-        return (*_view(None), _notice("Type a research question first."), _list(None))
-    session = REGISTRY.create(query.strip(), client_id=getattr(request, "session_hash", None))
+    if not query.strip():  # nothing starts: keep the conversation on screen
+        current = REGISTRY.get(_SELECTED.get(_page(request)))
+        return (*_view(current), _notice("Type a research question first."), _list(current.conversation_id if current else None))
+    session = REGISTRY.create(query.strip(), client_id=_page(request))
+    _select(request, session.conversation_id)
     if session.state.usage.manager_runs == 0 and not session._running and session.state.status == "working":
         await _launch(session, session.start())
     else:
@@ -139,7 +157,10 @@ with gr.Blocks(title="Deep Research") as ui:
     timer = gr.Timer(1.0)
 
     with gr.Row():
-        conversation_dropdown = gr.Dropdown(label="Conversation", choices=[], value=None, scale=4, interactive=True)
+        # allow_custom_value: a timer tick computed before New research can land after it with a list that does
+        # not yet hold the new conversation; the next tick fixes the list, so the selection must not be refused meanwhile.
+        conversation_dropdown = gr.Dropdown(label="Conversation", choices=[], value=None, scale=4, interactive=True,
+                                            allow_custom_value=True)
         refresh_button = gr.Button("Refresh list", scale=1)
 
     with gr.Row(elem_classes="dr-query-row"):
@@ -177,24 +198,39 @@ with gr.Blocks(title="Deep Research") as ui:
     view = [report, tool_log, shown_ids]
     shown_labels = gr.State([])
 
-    async def tick(selected, labels):
-        """Refresh the selected conversation; rebuild the list only when a label (with its status) changed."""
+    async def tick(selected, labels, request: gr.Request = None):
+        """Refresh the selected conversation; rebuild the list only when a label (with its status) changed.
+
+        The shown conversation comes from the server-side selection of this page (see _SELECTED), not from
+        the tick's possibly stale inputs, and the timer only updates the choices, never the selection."""
+        selected = _SELECTED.get(_page(request), selected)
         current = _labels()
-        dropdown = gr.skip() if current == labels else _list(selected)
+        dropdown = gr.skip() if current == labels else gr.update(choices=REGISTRY.choices())
         return (*await show_conversation(selected), dropdown, current)
 
-    async def pick(selected):
-        return (*await show_conversation(selected), _notice())
+    async def pick(selected, request: gr.Request = None):
+        if selected and REGISTRY.get(selected) is None:  # typed text that names no conversation: keep the current one
+            current = _SELECTED.get(_page(request))
+            return (*await show_conversation(current), _notice("No conversation matches that text."), _list(current))
+        _select(request, selected)
+        return (*await show_conversation(selected), _notice(), gr.skip())
 
-    async def refresh(selected):
+    async def refresh(selected, request: gr.Request = None):
+        if selected and REGISTRY.get(selected) is None:  # same rule as pick
+            selected = _SELECTED.get(_page(request))
+        _select(request, selected)
         return (*await show_conversation(selected), _notice(), _list(selected))
+
+    def forget_page(request: gr.Request = None):
+        """A closed page no longer needs its selection (the research itself stays in the registry)."""
+        _SELECTED.pop(_page(request), None)
 
     start_io = dict(inputs=[query_textbox], outputs=view + [notice, conversation_dropdown], concurrency_limit=None)
     clear_recipient = dict(fn=lambda: "", inputs=None, outputs=[recipient_textbox])
     # The Recipient box belongs to the conversation on screen: it is cleared whenever another one is shown.
     run_button.click(start_research, **start_io).then(**clear_recipient)
     query_textbox.submit(start_research, **start_io).then(**clear_recipient)
-    conversation_dropdown.input(pick, inputs=[conversation_dropdown], outputs=view + [notice]).then(**clear_recipient)
+    conversation_dropdown.input(pick, inputs=[conversation_dropdown], outputs=view + [notice, conversation_dropdown]).then(**clear_recipient)
     refresh_button.click(refresh, inputs=[conversation_dropdown], outputs=view + [notice, conversation_dropdown]).then(**clear_recipient)
     timer.tick(tick, inputs=[conversation_dropdown, shown_labels], outputs=view + [conversation_dropdown, shown_labels], show_progress="hidden")
     reply_io = dict(inputs=[answer_textbox, shown_ids], outputs=view + [notice, answer_textbox], concurrency_limit=None)
@@ -206,6 +242,7 @@ with gr.Blocks(title="Deep Research") as ui:
     send_io = dict(inputs=[shown_ids, recipient_textbox], outputs=view + [notice, recipient_textbox], concurrency_limit=None)
     approve_send_button.click(_send_decision(True), **send_io)
     reject_send_button.click(_send_decision(False), **send_io)
+    ui.unload(forget_page)
 
 if __name__ == "__main__":
     ui.launch(css=CSS, js=JS, theme=gr.themes.Base())

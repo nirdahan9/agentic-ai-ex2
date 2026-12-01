@@ -119,3 +119,54 @@ async def test_an_error_after_the_run_is_recorded_and_saved(monkeypatch, fresh_r
     await asyncio.sleep(0)
     saved = json.loads((research_manager.LOG_DIR / f"{session.state.research_id}.json").read_text())
     assert saved["status"] == "failed" and "boom after the run" in saved["failure_reason"]
+
+
+class Page:
+    """Stands in for gr.Request: Gradio's per-page session hash."""
+    def __init__(self, session_hash):
+        self.session_hash = session_hash
+
+
+async def test_a_stale_timer_tick_does_not_switch_the_page_away_from_a_new_research(monkeypatch, fresh_registry):
+    # A tick sent before New research (inputs: the old selection and labels) can run after the click. It must
+    # show the new research and may update the list of choices, but must not set the dropdown value.
+    monkeypatch.setattr(app, "_SELECTED", {})
+    model = ScriptedModel([[tool_call("ask_user", "a1", **ASK_A)], [tool_call("ask_user", "a2", **ASK_A)]])
+    monkeypatch.setattr(research_manager, "manager_agent", manager_agent.clone(model=model))
+    page = Page("page-1")
+    old = (await app.start_research("Old research", page))[4]["value"]
+    new = (await app.start_research("New research", page))[4]["value"]
+    assert old != new
+    report, _, shown, dropdown, labels = await app.tick(old, [], page)  # stale inputs from before the click
+    assert shown["conversation_id"] == new and new in report
+    assert "value" not in dropdown
+    assert new in [cid for _, cid in dropdown["choices"]]
+    assert labels == app._labels()
+    assert app.conversation_dropdown.allow_custom_value  # a stale list must not make Gradio refuse the selection
+
+
+async def test_dropdown_text_that_names_no_conversation_keeps_the_current_one(monkeypatch, fresh_registry):
+    monkeypatch.setattr(app, "_SELECTED", {})
+    model = ScriptedModel([[tool_call("ask_user", "a1", **ASK_A)]])
+    monkeypatch.setattr(research_manager, "manager_agent", manager_agent.clone(model=model))
+    page = Page("page-1")
+    current = (await app.start_research("Research AI agents in education", page))[4]["value"]
+    _, _, shown, notice, dropdown = await app.pick("zzz", page)
+    assert shown["conversation_id"] == current
+    assert dropdown["value"] == current and "No conversation matches" in notice
+    *_, shown, _, _ = await app.tick("zzz", [], page)
+    assert shown["conversation_id"] == current
+
+
+async def test_refresh_with_unknown_text_and_an_empty_new_research_keep_the_current_conversation(monkeypatch, fresh_registry):
+    monkeypatch.setattr(app, "_SELECTED", {})
+    model = ScriptedModel([[tool_call("ask_user", "a1", **ASK_A)]])
+    monkeypatch.setattr(research_manager, "manager_agent", manager_agent.clone(model=model))
+    page = Page("page-1")
+    current = (await app.start_research("Research AI agents in education", page))[4]["value"]
+    _, _, shown, _, dropdown = await app.refresh("zzz", page)
+    assert shown["conversation_id"] == current and dropdown["value"] == current
+    _, _, shown, notice, dropdown = await app.start_research("   ", page)
+    assert shown["conversation_id"] == current and dropdown["value"] == current and "Type a research question" in notice
+    app.forget_page(page)
+    assert "page-1" not in app._SELECTED
