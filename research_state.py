@@ -7,10 +7,17 @@ input or through tool results.
 import uuid
 from dataclasses import dataclass, field
 
-from contracts import DecisionRecord, PendingQuestion
+from typing import Literal
+
+from contracts import Clarification, DecisionRecord, PendingQuestion
 from planner_agent import WebSearchPlan
 from search_agent import SearchOutcome, Source
 from writer_agent import ReportData
+
+
+def normalize_topic(text: str) -> str:
+    """Case- and whitespace-insensitive key for comparing topic names and question texts."""
+    return " ".join(text.lower().split())
 
 
 @dataclass
@@ -19,6 +26,19 @@ class ResearchState:
     research_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     updated_request: str = ""
     plan: WebSearchPlan | None = None
+    plan_version: int = 0  # increases with every plan_research call
+    approved_plan_version: int | None = None  # the plan version the user approved (or that inherited approval)
+    approved_topics: list[str] = field(default_factory=list)  # the approved scope
+    user_approved_version: int | None = None  # the last version the user approved explicitly (not by inheritance)
+    approved_research_question: str = ""  # the research question of the approved scope
+    clarifications: list[Clarification] = field(default_factory=list)
+    status: Literal["working", "waiting", "completed", "cancelled", "failed"] = "working"
+    report_after_clarifications: int = 0  # how many clarifications existed when the report was written
+
+    @property
+    def report_is_current(self) -> bool:
+        """A report written before the user's latest answer does not reflect that answer."""
+        return self.report is not None and self.report_after_clarifications == len(self.clarifications)
     outcomes: list[SearchOutcome] = field(default_factory=list)
     sources: dict[str, Source] = field(default_factory=dict)  # source_id -> Source
     pending_question: PendingQuestion | None = None
@@ -30,6 +50,18 @@ class ResearchState:
     def __post_init__(self) -> None:
         if not self.updated_request:
             self.updated_request = self.original_request
+
+    @property
+    def plan_is_approved(self) -> bool:
+        return self.plan is not None and self.approved_plan_version == self.plan_version
+
+    def in_approved_scope(self, topic: str) -> bool:
+        return normalize_topic(topic) in {normalize_topic(t) for t in self.approved_topics}
+
+    def already_asked(self, question_text: str) -> bool:
+        # A plain approval at point B answered no detail question, so it does not count; a text answer does.
+        asked = {normalize_topic(q) for c in self.clarifications if c.kind != "approve_plan" for q in c.questions}
+        return normalize_topic(question_text) in asked
 
     def register_source(self, title: str, url: str, query: str) -> Source:
         """Return the source for this URL with a stable ID, recording the query that returned it this time.

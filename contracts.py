@@ -26,6 +26,21 @@ class PendingQuestion(BaseModel):
     research_id: str
     question_id: str
     request: ClarificationRequest
+    plan_version: int | None = Field(default=None, description="For point B: the plan version the user is asked to approve.")
+
+
+AnswerKind = Literal["answer", "approve_plan", "assume", "cancel"]
+
+
+class Clarification(BaseModel):
+    """One answered clarification round, saved in the research state."""
+
+    question_id: str
+    point: Literal["A", "B", "C"]
+    questions: list[str]
+    kind: AnswerKind = Field(description="answer: free text or a chosen option; approve_plan: the user clicked approve for plan_version; assume: proceed on explicit assumptions; cancel: stop the research.")
+    answer: str
+    plan_version: int | None = None
 
 
 class DecisionRecord(BaseModel):

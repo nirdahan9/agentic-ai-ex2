@@ -1,4 +1,4 @@
-from conftest import invoke, message_with_citations, result
+from conftest import approved_state, invoke, message_with_citations, result
 from planner_agent import WebSearchPlan
 from research_state import ResearchState
 from research_tools import ask_user, plan_research, search_web, tool_catalog, write_report
@@ -35,9 +35,12 @@ async def test_plan_research_runs_planner_once_with_clarifications_and_logs_deci
         updated_request="AI agents in higher education", constraints=["goal: survey"],
         clarifications=["schools or higher ed? -> higher education"], plan_feedback="", rationale="request clarified",
     )
-    assert out["research_question"] == PLAN.research_question
+    assert out["plan"]["research_question"] == PLAN.research_question
+    assert out["plan_version"] == 1 and out["approved"] is False  # a first plan always needs point B
     assert [name for name, _ in fake.calls] == ["Planner Agent"]
     assert "higher education" in fake.calls[0][1] and "goal: survey" in fake.calls[0][1]
+    from datetime import date
+    assert f"Today's date: {date.today().isoformat()}" in fake.calls[0][1]  # relative time ranges become concrete years
     assert state.plan == PLAN and state.updated_request == "AI agents in higher education"
     assert state.decisions[-1].action == "plan_research" and state.decisions[-1].rationale == "request clarified"
 
@@ -51,8 +54,8 @@ async def test_search_batch_reports_status_per_query_and_only_received_sources(i
         raise TimeoutError("search timed out")
 
     inner_runner({"Search Agent": search})
-    state = ResearchState(original_request="r")
-    items = [s.model_dump() for s in PLAN.searches] + [{"query": "broken query", "reason": "r", "topic": "t"}]
+    state = approved_state(PLAN)
+    items = [s.model_dump() for s in PLAN.searches] + [{"query": "broken query", "reason": "r", "topic": "teaching"}]
     out = await invoke(search_web, state, searches=items, rationale="plan approved")
     statuses = {o["query"]: o["status"] for o in out["outcomes"]}
     assert statuses == {PLAN.searches[0].query: "success", PLAN.searches[1].query: "empty", "broken query": "failed"}
@@ -65,6 +68,7 @@ async def test_search_batch_reports_status_per_query_and_only_received_sources(i
 async def test_search_and_write_are_blocked_while_a_question_is_pending(inner_runner):
     fake = inner_runner({})
     state = ResearchState(original_request="r")
+    state.plan, state.plan_version = PLAN, 1  # an unapproved plan, so point B is allowed
     await invoke(ask_user, state, point="B", context="plan", questions=[{"text": "Approve?", "options": []}], rationale="need approval")
     out = await invoke(search_web, state, searches=[PLAN.searches[0].model_dump()], rationale="x")
     assert out["status"] == "blocked"
@@ -93,14 +97,14 @@ async def test_ask_user_assigns_question_id_in_code_and_refuses_bad_requests():
 
 async def test_write_report_needs_findings_and_cites_saved_sources(inner_runner):
     fake = inner_runner({"Writer Agent": lambda _: result(REPORT)})
-    state = ResearchState(original_request="r")
+    state = approved_state(PLAN)
     out = await invoke(write_report, state, research_question="q", focus_notes="", rationale="x")
     assert out["status"] == "blocked" and fake.calls == []
 
     source = state.register_source("Page A", "https://a.example/x", "query a")
     from search_agent import SearchOutcome
-    state.outcomes.append(SearchOutcome(query="query a", topic="t", status="success", summary="Summary A", sources=[source]))
-    state.outcomes.append(SearchOutcome(query="query b", topic="t", status="failed", summary="", sources=[], error="boom"))
+    state.outcomes.append(SearchOutcome(query="query a", topic="teaching", status="success", summary="Summary A", sources=[source]))
+    state.outcomes.append(SearchOutcome(query="query b", topic="teaching", status="failed", summary="", sources=[], error="boom"))
     out = await invoke(write_report, state, research_question="q", focus_notes="higher education only", rationale="topics covered")
     assert set(out) >= {"findings", "conclusions", "limitations", "markdown_report"}
     writer_input = fake.calls[0][1]
@@ -116,8 +120,8 @@ def test_ask_user_schema_bounds_questions():
 
 async def test_each_outcome_lists_the_query_that_returned_the_source(inner_runner):
     inner_runner({"Search Agent": lambda m: result("Summary", [message_with_citations(search_agent, "Summary", [("Same page", "https://same.example/")])])})
-    state = ResearchState(original_request="r")
-    items = [{"query": "q1", "reason": "r", "topic": "t"}, {"query": "q2", "reason": "r", "topic": "t"}]
+    state = approved_state(PLAN)
+    items = [{"query": "q1", "reason": "r", "topic": "teaching"}, {"query": "q2", "reason": "r", "topic": "teaching"}]
     out = await invoke(search_web, state, searches=items, rationale="x")
     by_query = {o["query"]: o["sources"][0] for o in out["outcomes"]}
     assert by_query["q1"]["source_id"] == by_query["q2"]["source_id"] == "S1"  # stable ID

@@ -3,12 +3,12 @@ import json
 from agents import Runner
 
 import research_manager
-from conftest import ScriptedModel, message_with_citations, result, text_message, tool_call
+from conftest import ScriptedModel, approved_state, message_with_citations, result, text_message, tool_call
 import pytest
 
 from manager_agent import INSTRUCTIONS, AskUserTurnGuard, manager_agent, stop_when_question_is_pending
 from research_state import ResearchState
-from search_agent import search_agent
+from search_agent import SearchOutcome, search_agent
 from test_tools import PLAN, REPORT
 
 ASK = dict(point="A", context="Your request is broad.", questions=[{"text": "Schools or higher education?", "options": ["schools", "higher education"]}], rationale="scope missing")
@@ -23,7 +23,7 @@ def test_manager_configuration():
 
 
 def test_manager_instructions_cover_required_topics():
-    for heading in ["When to ask the user", "What counts as sufficient information", "How to use the user's answers", "When to search again", "When to finish"]:
+    for heading in ["When to ask the user", "The user's replies", "What counts as sufficient information", "How to use the user's answers", "When to search again", "When to finish"]:
         assert f"## {heading}" in INSTRUCTIONS
     assert "rationale" in INSTRUCTIONS
 
@@ -40,7 +40,9 @@ async def test_ask_user_stops_the_run_and_returns_control(inner_runner):
 
 
 async def test_path_is_chosen_by_the_manager_not_by_code(inner_runner):
-    """Plan -> search -> write here, only because the scripted model chose it; code imposes no order."""
+    """Plan -> search -> write here, only because the scripted model chose it; code imposes no order.
+
+    The scope is already approved, so the new plan inherits the approval (it stays inside the approved topics)."""
     inner = inner_runner({
         "Planner Agent": lambda _: result(PLAN),
         "Search Agent": lambda m: result("Summary", [message_with_citations(search_agent, "Summary", [("Page", f"https://e.example/{len(m)}")])]),
@@ -53,6 +55,7 @@ async def test_path_is_chosen_by_the_manager_not_by_code(inner_runner):
         [text_message("The report is ready.")],
     ])
     state = ResearchState(original_request="AI agents in higher education")
+    state.approved_topics, state.approved_research_question = list(PLAN.topics), PLAN.research_question
     await Runner.run(manager_agent.clone(model=model), state.original_request, context=state)
     assert [d.action for d in state.decisions] == ["plan_research", "search_web", "write_report"]
     assert [d.rationale for d in state.decisions] == ["request is specific", "plan ready", "all topics covered"]
@@ -71,6 +74,9 @@ async def test_research_manager_runs_only_the_manager_agent(monkeypatch):
 
     class FakeStream:
         final_output = "done"
+
+        def to_input_list(self):
+            return []
 
         async def stream_events(self):
             return
@@ -111,13 +117,15 @@ async def test_refused_ask_user_while_a_question_is_pending_does_not_end_the_run
 
 @pytest.mark.parametrize("order", ["search_first", "ask_first"])
 async def test_search_in_the_same_turn_as_ask_user_never_runs(inner_runner, order):
+    """The plan is approved and findings exist, so only the same-turn guard can stop this search."""
     inner = inner_runner({"Search Agent": lambda m: result("Summary", [message_with_citations(search_agent, "Summary", [("Page", "https://e.example/")])])})
+    state = approved_state(PLAN, "Research AI agents in education")
+    state.outcomes.append(SearchOutcome(query="earlier", topic="teaching", status="success", summary="s", sources=[]))
     search = tool_call("search_web", "s1", searches=[PLAN.searches[0].model_dump()], rationale="eager")
-    ask = tool_call("ask_user", "a1", **ASK)
+    ask = tool_call("ask_user", "a1", **dict(ASK, point="C"))
     model = ScriptedModel([[search, ask] if order == "search_first" else [ask, search]])
-    state = ResearchState(original_request="Research AI agents in education")
     await Runner.run(manager_agent.clone(model=model), state.original_request, context=state)
-    assert inner.calls == [] and state.outcomes == []
+    assert inner.calls == [] and [o.query for o in state.outcomes] == ["earlier"]
     assert state.pending_question is not None and model.calls == 1
     statuses = {d.action: d.status for d in state.decisions}
     assert statuses == {"search_web": "blocked", "ask_user": "ok"}

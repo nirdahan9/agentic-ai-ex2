@@ -14,11 +14,13 @@ and the clarifications the user has given so far. Produce a research plan:
 - research_question: restate the request as one precise research question that includes every
   clarification and constraint (goal, audience, geography, time range, alternatives to compare).
 - topics: the 2-5 topics the research will cover.
-- searches: at most {HOW_MANY_SEARCHES} web searches. Each search belongs to one topic, and its
+- searches: at most {HOW_MANY_SEARCHES} web searches. Each search belongs to one topic (copy the topic
+  name exactly as it appears in topics), and its
   reason explains briefly what role it plays in answering the question.
 Every clarification must be visible in the research question and in the queries. Do not add scope
 the user did not ask for. If you receive a previous plan and feedback on it, revise that plan
-according to the feedback instead of starting from scratch.
+according to the feedback instead of starting from scratch: keep the exact topic names of the topics
+that remain, drop the topics the user removed, and add a new topic only if the user asked for it.
 """
 
 class WebSearchItem(BaseModel):

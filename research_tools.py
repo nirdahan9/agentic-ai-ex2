@@ -8,6 +8,7 @@ the research does next; that is the manager's job.
 
 import asyncio
 import json
+from datetime import date
 
 from agents import RunContextWrapper, Runner, function_tool
 from agents.tool import default_tool_error_function
@@ -16,12 +17,21 @@ from pydantic import BaseModel, Field
 
 from contracts import ClarificationQuestion, ClarificationRequest, PendingQuestion
 from planner_agent import WebSearchItem, WebSearchPlan, planner_agent, HOW_MANY_SEARCHES
-from research_state import ResearchState
+from research_state import ResearchState, normalize_topic
 from search_agent import SearchOutcome, search_agent
 from writer_agent import ReportData, writer_agent
 
 import uuid
 from typing import Annotated, Literal
+
+
+class PlanResult(BaseModel):
+    """What plan_research returns to the manager: the plan, its version and whether it may be searched."""
+
+    plan_version: int
+    approved: bool = Field(description="True only if the user approved this version, or it stays inside an approved scope.")
+    approval_note: str
+    plan: WebSearchPlan
 
 
 class SearchBatchResult(BaseModel):
@@ -108,9 +118,13 @@ async def plan_research(
     input_summary = f"request={updated_request!r}; constraints={constraints}; clarifications={len(clarifications)}; feedback={plan_feedback!r}"
     if blocked := _pending_block(ctx, "plan_research", rationale, input_summary):
         return blocked
-    lines = [f"Research request: {updated_request}"]
+    lines = [f"Today's date: {date.today().isoformat()} (use it to turn relative time ranges such as 'last 3 years' into concrete years)", f"Research request: {updated_request}"]
     lines += [f"Constraint: {c}" for c in constraints]
     lines += [f"Clarification: {c}" for c in clarifications]
+    # Safety net: every answer the user gave is also passed from the saved state, whatever the manager forwarded.
+    for saved in state.clarifications:
+        if saved.kind == "answer" and saved.answer:
+            lines.append(f"User answer (point {saved.point}) to {saved.questions}: {saved.answer}")
     if state.plan is not None and plan_feedback:
         lines.append(f"Previous plan: {state.plan.model_dump_json()}")
     if plan_feedback:
@@ -122,16 +136,42 @@ async def plan_research(
         return _refuse(state, "plan_research", rationale, input_summary, "failed", f"Planner failed: {type(exc).__name__}: {exc}")
     if not plan.searches:
         return _refuse(state, "plan_research", rationale, input_summary, "failed", "Planner returned a plan with no searches.")
+    unknown_topics = sorted({item.topic for item in plan.searches} - set(plan.topics), key=str)
+    known = {normalize_topic(t) for t in plan.topics}
+    unknown_topics = [t for t in unknown_topics if normalize_topic(t) not in known]
+    if unknown_topics:
+        return _refuse(
+            state, "plan_research", rationale, input_summary, "failed",
+            f"Planner returned searches with topics {unknown_topics} that are not in the plan's topics {plan.topics}; plan again.",
+        )
     proposed = len(plan.searches)
     plan.searches = plan.searches[:HOW_MANY_SEARCHES]
     truncated = f" (planner proposed {proposed} searches; kept the first {HOW_MANY_SEARCHES})" if proposed > HOW_MANY_SEARCHES else ""
     state.updated_request = updated_request
     state.plan = plan
+    state.plan_version += 1
+    new_topics_outside_scope = [t for t in plan.topics if not state.in_approved_scope(t)]
+    question_changed = normalize_topic(plan.research_question) != normalize_topic(state.approved_research_question)
+    if state.approved_topics and not new_topics_outside_scope and not question_changed:
+        # Same research question and only approved topics: query refinement inside the approved scope keeps
+        # the approval (assignment 2B). Any other change needs the user's approval again (user decision).
+        state.approved_plan_version = state.plan_version
+        state.approved_topics = list(plan.topics)
+        note = "Approved: same research question and every topic is inside the scope the user already approved."
+    elif state.approved_topics:
+        reasons = []
+        if new_topics_outside_scope:
+            reasons.append(f"new topics {new_topics_outside_scope}")
+        if question_changed:
+            reasons.append("a changed research question")
+        note = f"Not approved: {' and '.join(reasons)} change the approved scope; present this plan at point B."
+    else:
+        note = "Not approved yet: present this plan to the user at point B before any search."
     state.log_decision(
         "plan_research", rationale, input_summary,
-        f"question={plan.research_question!r}; topics={plan.topics}; searches={[s.query for s in plan.searches]}{truncated}", "ok",
+        f"v{state.plan_version}; approved={state.plan_is_approved}; question={plan.research_question!r}; topics={plan.topics}; searches={[s.query for s in plan.searches]}{truncated}", "ok",
     )
-    return plan.model_dump_json()
+    return PlanResult(plan_version=state.plan_version, approved=state.plan_is_approved, approval_note=note, plan=plan).model_dump_json()
 
 
 async def _run_one_search(state: ResearchState, item: WebSearchItem) -> SearchOutcome:
@@ -165,6 +205,18 @@ async def search_web(ctx: RunContextWrapper[ResearchState], searches: list[WebSe
         return _refuse(state, "search_web", rationale, input_summary, "blocked", "The batch is empty; give at least one search.")
     if len(searches) > HOW_MANY_SEARCHES:
         return _refuse(state, "search_web", rationale, input_summary, "blocked", f"A batch may hold at most {HOW_MANY_SEARCHES} searches.")
+    if not state.plan_is_approved:
+        return _refuse(
+            state, "search_web", rationale, input_summary, "blocked",
+            f"Plan version {state.plan_version} is not approved by the user. Present it with ask_user at point B first." if state.plan
+            else "There is no research plan yet. Create one with plan_research and get it approved at point B first.",
+        )
+    outside = sorted({s.topic for s in searches if not state.in_approved_scope(s.topic)})
+    if outside:
+        return _refuse(
+            state, "search_web", rationale, input_summary, "blocked",
+            f"Topics {outside} are outside the approved scope {state.approved_topics}. Use an approved topic, or revise the plan and get approval.",
+        )
     outcomes = list(await asyncio.gather(*(_run_one_search(state, item) for item in searches)))
     state.outcomes.extend(outcomes)
     state.log_decision(
@@ -177,7 +229,8 @@ async def search_web(ctx: RunContextWrapper[ResearchState], searches: list[WebSe
 
 def _findings_for_writer(state: ResearchState) -> str:
     blocks = []
-    for n, outcome in enumerate((o for o in state.outcomes if o.status == "success"), start=1):
+    in_scope = (o for o in state.outcomes if o.status == "success" and state.in_approved_scope(o.topic))
+    for n, outcome in enumerate(in_scope, start=1):
         source_lines = "\n".join(f"  [{s.source_id}] {s.title} - {s.url}" for s in outcome.sources)
         blocks.append(f"Finding {n} (query: {outcome.query}; topic: {outcome.topic})\n{outcome.summary}\nSources:\n{source_lines}")
     return "\n\n".join(blocks)
@@ -185,7 +238,7 @@ def _findings_for_writer(state: ResearchState) -> str:
 
 @function_tool(failure_error_function=_log_rejected_call("write_report"))
 async def write_report(ctx: RunContextWrapper[ResearchState], research_question: str, focus_notes: str, rationale: str) -> str:
-    """Write (or rewrite) the report by running the writer agent on all successful findings collected so far.
+    """Write (or rewrite) the report by running the writer agent on the successful findings in the approved scope.
 
     The findings and their sources are attached by code from the saved research state, so every
     citation refers to a source that the search actually returned. Returns a ReportData as JSON with
@@ -200,9 +253,14 @@ async def write_report(ctx: RunContextWrapper[ResearchState], research_question:
     input_summary = f"question={research_question!r}; focus={focus_notes!r}"
     if blocked := _pending_block(ctx, "write_report", rationale, input_summary):
         return blocked
+    if state.plan is not None and not state.plan_is_approved:
+        return _refuse(
+            state, "write_report", rationale, input_summary, "blocked",
+            f"Plan version {state.plan_version} is not approved; a changed scope needs the user's approval at point B before the report.",
+        )
     findings = _findings_for_writer(state)
     if not findings:
-        return _refuse(state, "write_report", rationale, input_summary, "blocked", "There are no successful findings to write from yet.")
+        return _refuse(state, "write_report", rationale, input_summary, "blocked", "There are no successful findings inside the approved scope to write from yet.")
     message = f"Research question: {research_question}\nFocus notes: {focus_notes or '(none)'}\n\nFindings:\n{findings}"
     try:
         result = await Runner.run(writer_agent, message)
@@ -210,6 +268,7 @@ async def write_report(ctx: RunContextWrapper[ResearchState], research_question:
     except Exception as exc:  # noqa: BLE001
         return _refuse(state, "write_report", rationale, input_summary, "failed", f"Writer failed: {type(exc).__name__}: {exc}")
     state.report = report
+    state.report_after_clarifications = len(state.clarifications)
     state.log_decision("write_report", rationale, input_summary, f"summary={report.short_summary!r}", "ok")
     return report.model_dump_json()
 
@@ -228,8 +287,8 @@ async def ask_user(
     Returns a PendingQuestion as JSON (research ID, question ID assigned by code, and the request).
 
     Args:
-        point: A = before planning (missing details that change the search); B = plan review before the first search, or after a substantial scope change; C = after initial findings, when the user must choose a direction or can close a gap.
-        context: Short context shown above the questions (for B, the research question, topics and proposed queries; for C, a short summary of the findings).
+        point: A = before any plan exists (missing details that change the search); B = review of the current plan (before the first search, or after a substantial change of scope, including a changed audience or research question even if the topic names stayed the same); C = after successful findings, when the user must choose a direction or can close a gap.
+        context: Short context shown above the questions. For B, the current plan is appended by code. For C, give a short summary of the findings.
         questions: One to three focused questions about details not clarified yet, each with suggested options or an empty list.
         rationale: One short sentence: why the user's answer is needed now.
     """
@@ -239,12 +298,41 @@ async def ask_user(
         return _refuse(state, "ask_user", rationale, input_summary, "blocked", "Only one ask_user call per turn is allowed.")
     if state.pending_question is not None:
         return _refuse(state, "ask_user", rationale, input_summary, "blocked", f"Question {state.pending_question.question_id} is already waiting for an answer.")
+    if point == "A" and state.plan is not None:
+        return _refuse(state, "ask_user", rationale, input_summary, "blocked", "Point A is only for before the plan is formed; a plan already exists. Use point B to change the plan.")
+    if point == "B" and state.plan is None:
+        return _refuse(state, "ask_user", rationale, input_summary, "blocked", "Point B needs a plan; call plan_research first.")
+    if point == "B" and state.plan_is_approved and state.user_approved_version == state.plan_version:
+        return _refuse(state, "ask_user", rationale, input_summary, "blocked", f"The user already approved plan version {state.plan_version}; no new approval is needed.")
+    if point == "C" and not any(o.status == "success" for o in state.outcomes):
+        return _refuse(state, "ask_user", rationale, input_summary, "blocked", "Point C needs initial findings; there are no successful searches yet.")
+    # A and C ask about details; asking again about a clarified detail is refused. B asks for a decision on
+    # a specific plan version, so the same wording for a new version is not a repeat.
+    repeated = [q.text for q in questions if state.already_asked(q.text)] if point != "B" else []
+    if repeated:
+        return _refuse(state, "ask_user", rationale, input_summary, "blocked", f"Already asked and answered: {repeated}. Use the earlier answers instead of asking again.")
+    plan_version = None
+    if point == "B":
+        # The plan shown for approval is taken from the state, so the user approves exactly what will be searched.
+        context = f"{context}\n\n{render_plan(state)}"
+        plan_version = state.plan_version
+        # Asking about an inherited approval means the manager sees a substantial change: the version is no
+        # longer approved until the user decides.
+        if state.plan_is_approved:
+            state.approved_plan_version = None
     # The SDK has already validated the arguments against the schema (1-3 questions, point A/B/C).
     request = ClarificationRequest(point=point, context=context, questions=questions)
-    pending = PendingQuestion(research_id=state.research_id, question_id=f"q-{uuid.uuid4().hex[:8]}", request=request)
+    pending = PendingQuestion(research_id=state.research_id, question_id=f"q-{uuid.uuid4().hex[:8]}", request=request, plan_version=plan_version)
     state.pending_question = pending
     state.log_decision("ask_user", rationale, input_summary, f"waiting for answer to {pending.question_id}", "ok")
     return pending.model_dump_json()
+
+
+def render_plan(state: ResearchState) -> str:
+    plan = state.plan
+    lines = [f"**Plan version {state.plan_version}**", f"Research question: {plan.research_question}", "Topics: " + "; ".join(plan.topics), "Proposed searches:"]
+    lines += [f"- [{item.topic}] {item.query} - {item.reason}" for item in plan.searches]
+    return "\n".join(lines)
 
 
 RESEARCH_TOOLS = [plan_research, search_web, write_report, ask_user]

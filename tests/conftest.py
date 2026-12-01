@@ -20,7 +20,7 @@ from agents.items import MessageOutputItem, ModelResponse  # noqa: E402
 from agents.models.interface import Model  # noqa: E402
 from agents.tool_context import ToolContext  # noqa: E402
 from agents.usage import Usage  # noqa: E402
-from openai.types.responses import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText  # noqa: E402
+from openai.types.responses import Response, ResponseCompletedEvent, ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText  # noqa: E402
 from openai.types.responses.response_output_text import AnnotationURLCitation  # noqa: E402
 
 import manager_agent  # noqa: E402,F401  (imported here so its load_dotenv runs before the override below)
@@ -90,15 +90,34 @@ def text_message(text: str) -> ResponseOutputMessage:
 
 
 class ScriptedModel(Model):
-    """Returns one scripted response per manager turn and records how many turns were requested."""
+    """Returns one scripted response per manager turn, in both run modes, and records each turn's input."""
 
     def __init__(self, turns: list[list]):
         self.turns = list(turns)
         self.calls = 0
+        self.inputs: list = []
 
-    async def get_response(self, *args, **kwargs) -> ModelResponse:
+    def _next(self, input):
         self.calls += 1
-        return ModelResponse(output=self.turns.pop(0), usage=Usage(), response_id=None)
+        self.inputs.append(input)
+        if not self.turns:
+            raise AssertionError("The manager asked for more turns than the test scripted.")
+        return self.turns.pop(0)
 
-    def stream_response(self, *args, **kwargs):
-        raise NotImplementedError("Tests use Runner.run, not streaming.")
+    async def get_response(self, system_instructions, input, *args, **kwargs) -> ModelResponse:
+        return ModelResponse(output=self._next(input), usage=Usage(), response_id=None)
+
+    async def stream_response(self, system_instructions, input, *args, **kwargs):
+        response = Response(
+            id="resp_fake", created_at=0, model="scripted", object="response", output=self._next(input),
+            parallel_tool_calls=False, tool_choice="auto", tools=[],
+        )
+        yield ResponseCompletedEvent(type="response.completed", response=response, sequence_number=0)
+
+
+def approved_state(plan, request: str = "r") -> ResearchState:
+    """A state whose current plan the user has already approved (plan version 1)."""
+    state = ResearchState(original_request=request)
+    state.plan, state.plan_version, state.approved_plan_version, state.approved_topics = plan, 1, 1, list(plan.topics)
+    state.approved_research_question = plan.research_question
+    return state
