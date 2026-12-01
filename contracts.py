@@ -1,0 +1,39 @@
+"""Contracts for clarification requests (the ask_user tool) and the decision log."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class ClarificationQuestion(BaseModel):
+    text: str = Field(description="One short, focused question about a detail that changes the research.")
+    options: list[str] = Field(
+        description="Suggested answers the user can pick from. Use an empty list for a free-text-only question. The user can always answer in free text."
+    )
+
+
+class ClarificationRequest(BaseModel):
+    point: Literal["A", "B", "C"] = Field(
+        description="A: before the plan is formed; B: plan review before the first search (or after a substantial scope change); C: after initial findings, before the final report."
+    )
+    context: str = Field(description="Short context shown to the user above the questions (for B: the plan; for C: a short summary of the findings).")
+    questions: list[ClarificationQuestion] = Field(min_length=1, max_length=3, description="One to three focused questions.")
+
+
+class PendingQuestion(BaseModel):
+    """What the UI receives when the manager calls ask_user. The question ID is assigned by code."""
+
+    research_id: str
+    question_id: str
+    request: ClarificationRequest
+
+
+class DecisionRecord(BaseModel):
+    """One manager decision: the chosen action, its short operational rationale and what came back."""
+
+    step: int
+    action: str = Field(description="The tool the manager chose.")
+    rationale: str = Field(description="The manager's short operational rationale for this action.")
+    input_summary: str
+    output_summary: str
+    status: Literal["ok", "failed", "blocked"]

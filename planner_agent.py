@@ -4,21 +4,32 @@ import os
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
-MODEL_NAME = os.getenv("DEFAULT_MODEL_NAME", "gpt-5.4-mini")
-HOW_MANY_SEARCHES = int(os.getenv("HOW_MANY_SEARCHES", 5))
+MODEL_NAME = os.getenv("DEFAULT_MODEL_NAME") or "gpt-5.4-mini"
+HOW_MANY_SEARCHES = int(os.getenv("HOW_MANY_SEARCHES") or 5)
 
 
 INSTRUCTIONS = f"""
-You are a research assistant. Given a user query, come up with a set of web searches
-to perform to best answer the query. Output {HOW_MANY_SEARCHES} terms to query for.
+You are a research assistant. You receive a research request, the constraints that apply to it,
+and the clarifications the user has given so far. Produce a research plan:
+- research_question: restate the request as one precise research question that includes every
+  clarification and constraint (goal, audience, geography, time range, alternatives to compare).
+- topics: the 2-5 topics the research will cover.
+- searches: at most {HOW_MANY_SEARCHES} web searches. Each search belongs to one topic, and its
+  reason explains briefly what role it plays in answering the question.
+Every clarification must be visible in the research question and in the queries. Do not add scope
+the user did not ask for. If you receive a previous plan and feedback on it, revise that plan
+according to the feedback instead of starting from scratch.
 """
 
 class WebSearchItem(BaseModel):
     reason: str = Field(description="Your reasoning for why this search is important to the query.")
     query: str = Field(description="The search term to use for the web search.")
+    topic: str = Field(description="The plan topic this search belongs to.")
 
 
 class WebSearchPlan(BaseModel):
+    research_question: str = Field(description="The updated research question, including all clarifications and constraints.")
+    topics: list[str] = Field(description="The topics the research covers.")
     searches: list[WebSearchItem] = Field(description="A list of web searches to perform to best answer the query.")
-    
+
 planner_agent = Agent(name="Planner Agent", instructions=INSTRUCTIONS, model=MODEL_NAME, output_type=WebSearchPlan)

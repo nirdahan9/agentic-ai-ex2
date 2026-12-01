@@ -4,7 +4,7 @@ Assignment 2, Agentic AI course.
 
 **Submitted by:** Nir Dahan (ניר דהן), Liav Sarfati (ליאב צרפתי), Eden Malka (עדן מלכה)
 
-> Work in progress. This commit is the unchanged Lab 4 Deep Research app (`research_manager.py`, `app.py`, `planner_agent.py`, `search_agent.py`, `writer_agent.py`, `email_agent.py`, `messenger.py`, `styles.py`), which is the starting point the assignment builds on.
+> Work in progress. The base is the Lab 4 Deep Research app. A research manager agent (`manager_agent.py`) now chooses between four tools (`research_tools.py`: `plan_research`, `search_web`, `write_report`, `ask_user`), each running one lab agent, instead of the fixed plan → search → write → email sequence. Answering questions in the UI, resume, run limits and the email send tool are added in later steps.
 
 ## Setup and run
 
@@ -14,5 +14,6 @@ Requirements: Python 3.12 and [uv](https://docs.astral.sh/uv/). Versions are pin
 uv venv --python 3.12
 uv pip install -r requirements.txt
 cp .env.example .env    # then fill in OPENAI_API_KEY (and the EMAIL_* values for email sending)
-uv run python app.py
+.venv/bin/python app.py
+.venv/bin/python -m pytest -q   # offline tests, no API calls
 ```
