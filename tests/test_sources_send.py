@@ -92,6 +92,7 @@ async def test_send_report_prepares_a_draft_and_never_sends(inner_runner, monkey
     monkeypatch.setattr(messenger, "send_email", lambda *a, **k: sent.append(a))
     monkeypatch.setenv("EMAIL_MODE", "send")
     monkeypatch.setenv("EMAIL_RECIPIENT", "team@example.com")
+    monkeypatch.setenv("EMAIL_SMTP_SERVER", "smtp.example.com")
     inner_runner({"Email Agent": lambda _: result(DRAFT)})
     state = report_ready_state()
     out = await invoke(send_report, state, rationale="offer to send")
@@ -134,6 +135,8 @@ def send_session(monkeypatch, inner_runner):
     def make(mode="simulate", smtp=None):
         monkeypatch.setenv("EMAIL_MODE", mode)
         monkeypatch.setenv("EMAIL_RECIPIENT", "me@example.com")
+        monkeypatch.setenv("EMAIL_ADDRESS", "sender@example.com")
+        monkeypatch.setenv("EMAIL_SMTP_SERVER", "smtp.example.com")  # configured, but send_email is always patched
         sent = []
 
         def fake_send(subject, text, html, to=None):
@@ -323,9 +326,9 @@ async def test_app_send_buttons_route_by_the_shown_send_id(send_session, monkeyp
     await drain(session.start())
     shown = (await app.show_conversation(session.conversation_id))[2]
     stale = dict(shown, send_id="m-old")
-    _, _, _, notice = await app._send_decision(True)(stale)
+    _, _, _, notice, _ = await app._send_decision(True)(stale)
     assert "not the message waiting" in notice and session.state.pending_send is not None
-    _, _, _, notice = await app._send_decision(False)(shown)
+    _, _, _, notice, _ = await app._send_decision(False)(shown)
     assert "rejected" in notice.lower() and session.state.sends[-1].decision == "rejected"
 
 
@@ -438,3 +441,97 @@ async def test_the_email_agent_structured_output_works_through_the_real_runner()
     model = ScriptedModel([[text_message(_json.dumps({"subject": "Subject", "text_body": "# Body [S1]"}))]])
     run = await Runner.run(email_agent.clone(model=model), "report")
     assert isinstance(run.final_output, EmailDraft) and run.final_output.subject == "Subject"
+
+
+
+# ---------- user-chosen recipient and the send offer below the report ----------
+
+async def test_the_user_can_change_the_recipient_before_approving(send_session):
+    session, sent, _ = send_session(mode="send")
+    await drain(session.start())
+    await session.decide_send(session.state.research_id, session.state.pending_send.send_id, True, recipient=" colleague@example.org ")
+    assert sent == [(DRAFT.subject, "colleague@example.org")]
+    record = session.state.sends[-1]
+    assert record.recipient == "colleague@example.org" and record.result == "sent"
+    assert "address changed by the user" in session.log[-1]
+
+
+@pytest.mark.parametrize("bad", [
+    "not-an-address", "a@b.example, c@d.example", "a@b.example\nBcc: x@y.example", "<a@b.example>",
+    "=?utf-8?q?a=40e.com=2C?=x@b.com",            # encoded word hiding a second recipient
+    "g:a@b.com", "a@b:c.com",                     # group syntax / stray colon
+    "a@b.com(c)x.com", "a)b@c.com",               # comments
+    "a@[1.2.3.4].com", "a\x00b@c.com", "a@b.c0m",
+    ".a@c.com", "a.@c.com", "john..doe@corp.com",  # dots that many servers refuse
+])
+async def test_an_invalid_recipient_is_refused_and_nothing_is_sent(send_session, bad):
+    session, sent, _ = send_session(mode="send")
+    await drain(session.start())
+    with pytest.raises(InvalidReply, match="not a single valid email address"):
+        await session.decide_send(session.state.research_id, session.state.pending_send.send_id, True, recipient=bad)
+    assert sent == [] and session.state.pending_send is not None  # still waiting; the user can fix the address
+
+
+async def test_send_mode_without_a_configured_sender_is_refused_up_front(send_session, monkeypatch):
+    session, sent, model = send_session(mode="send")
+    monkeypatch.setenv("EMAIL_RECIPIENT", "")
+    monkeypatch.setenv("EMAIL_ADDRESS", "")
+    out = await invoke(send_report, session.state, rationale="x")
+    assert out["status"] == "failed" and "not configured" in out["reason"] and session.state.pending_send is None
+
+
+async def test_simulation_without_a_recipient_says_so_plainly(send_session, monkeypatch):
+    session, sent, _ = send_session(mode="simulate")
+    monkeypatch.setenv("EMAIL_RECIPIENT", "")
+    monkeypatch.setenv("EMAIL_ADDRESS", "")
+    await drain(session.start())
+    assert "simulation only" in session.state.pending_send.recipient
+
+
+async def test_a_typed_recipient_is_ignored_when_rejecting(send_session):
+    session, sent, _ = send_session(mode="send")
+    await drain(session.start())
+    await session.decide_send(session.state.research_id, session.state.pending_send.send_id, False, recipient="someone@example.org")
+    assert sent == [] and session.state.sends[-1].decision == "rejected"
+
+
+async def test_the_send_offer_is_shown_after_the_report(send_session):
+    session, _, _ = send_session()
+    await drain(session.start())
+    view = session.render()
+    assert view.index("# Report") < view.index("Send this report?")
+    assert "**Recipient** box" in view
+
+
+
+def test_exported_evidence_redacts_typed_recipients_but_keeps_test_domains(tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scenarios"))
+    import export
+    monkeypatch.setenv("EMAIL_ADDRESS", "")
+    monkeypatch.setenv("EMAIL_RECIPIENT", "")
+    (tmp_path / "t.md").write_text("sent to colleague@university.edu; fixture tester@example.com; mock https://mock.example/x")
+    export.redact_tree(tmp_path)
+    text = (tmp_path / "t.md").read_text()
+    assert "colleague@university.edu" not in text and "<email-address>" in text
+    assert "tester@example.com" in text and "mock.example" in text
+
+
+def test_a_valid_plain_address_is_accepted_exactly_as_typed():
+    from research_manager import valid_single_address
+    for good in ["colleague@university.edu", "first.last+tag@sub.example.org"]:
+        assert valid_single_address(good)
+
+
+
+async def test_the_notice_after_approval_says_what_actually_happened(send_session, monkeypatch):
+    import app
+    session, sent, _ = send_session(mode="send", smtp=ConnectionRefusedError("smtp down"))
+    registry = SessionRegistry()
+    registry._sessions[session.conversation_id] = session
+    monkeypatch.setattr(app, "REGISTRY", registry)
+    await drain(session.start())
+    shown = (await app.show_conversation(session.conversation_id))[2]
+    _, _, _, notice, _ = await app._send_decision(True)(shown, "")
+    assert "failed" in notice and "smtp down" in notice

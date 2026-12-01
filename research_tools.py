@@ -613,8 +613,9 @@ async def send_report(ctx: RunContextWrapper[ResearchState], rationale: str) -> 
     if any(record.report_version == state.report_version for record in state.sends):
         return _refuse(state, "send_report", rationale, input_summary, "blocked", f"Report version {state.report_version} was already offered for sending; finish now.")
     mode, recipient, channel = email_settings()
-    if mode == "send" and not recipient:
-        return _refuse(state, "send_report", rationale, input_summary, "failed", "No recipient is configured (EMAIL_RECIPIENT or EMAIL_ADDRESS in .env); the report stays in the UI.")
+    if mode == "send" and not ((os.getenv("EMAIL_ADDRESS") or "").strip() and (os.getenv("EMAIL_SMTP_SERVER") or "").strip()):
+        return _refuse(state, "send_report", rationale, input_summary, "failed",
+                       "Sending is not configured (EMAIL_ADDRESS and EMAIL_SMTP_SERVER in .env); the report stays in the UI.")
     if refused := _check_retry(state, "send_report", rationale, input_summary):
         return refused
     try:
@@ -632,7 +633,9 @@ async def send_report(ctx: RunContextWrapper[ResearchState], rationale: str) -> 
     state.failed_actions.discard("send_report")
     pending = PendingSend(
         research_id=state.research_id, send_id=f"m-{uuid.uuid4().hex[:8]}", report_version=state.report_version,
-        channel=channel, mode=mode, recipient=recipient or "(no recipient configured — simulation only)",
+        channel=channel, mode=mode,
+        recipient=recipient or ("(no recipient configured — simulation only)" if mode == "simulate" else "(no recipient configured — type one in the Recipient box)"),
+        recipient_configured=bool(recipient),
         subject=draft.subject, text_body=draft.text_body, html_body=render_html(draft.text_body),
     )
     state.pending_send = pending

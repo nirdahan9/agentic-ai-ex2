@@ -101,15 +101,24 @@ def _reply(kind: str):
 
 
 def _send_decision(approve: bool):
-    async def handler(shown: dict):
+    async def handler(shown: dict, recipient: str = ""):
         session = REGISTRY.get((shown or {}).get("conversation_id"))
         if session is None:
-            return (*_view(None), _notice("Pick a conversation first."))
+            return (*_view(None), _notice("Pick a conversation first."), recipient)
         try:
-            await session.decide_send(shown.get("research_id"), shown.get("send_id"), approve)
-            return (*_view(session), _notice("Send approved." if approve else "Send rejected; the report stays here."))
+            await session.decide_send(shown.get("research_id"), shown.get("send_id"), approve, recipient if approve else None)
+            record = session.state.sends[-1] if session.state.sends else None
+            if not approve or record is None:
+                note = "Send rejected; the report stays here."
+            elif record.result == "sent":
+                note = f"Sent to {record.recipient}."
+            elif record.result == "simulated":
+                note = f"Approved in simulation for {record.recipient}: nothing was sent."
+            else:
+                note = f"Sending to {record.recipient} failed: {record.error}. The report stays here."
+            return (*_view(session), _notice(note), "")
         except InvalidReply as error:
-            return (*_view(session), _notice(str(error)))
+            return (*_view(session), _notice(str(error)), recipient)
     return handler
 
 
@@ -158,8 +167,9 @@ with gr.Blocks(title="Deep Research") as ui:
             assume_button = gr.Button("Proceed on assumptions")
             cancel_button = gr.Button("Cancel research", variant="stop")
         with gr.Row():
-            approve_send_button = gr.Button("Approve send")
-            reject_send_button = gr.Button("Reject send")
+            recipient_textbox = gr.Textbox(label="Recipient", placeholder="Optional: send to this address instead (leave empty for the address shown in the send offer)", scale=3)
+            approve_send_button = gr.Button("Approve send", scale=1)
+            reject_send_button = gr.Button("Reject send", scale=1)
 
     with gr.Accordion("Tool-call log (action, rationale, input, output, status)", open=False):
         tool_log = gr.Markdown()
@@ -180,10 +190,12 @@ with gr.Blocks(title="Deep Research") as ui:
         return (*await show_conversation(selected), _notice(), _list(selected))
 
     start_io = dict(inputs=[query_textbox], outputs=view + [notice, conversation_dropdown], concurrency_limit=None)
-    run_button.click(start_research, **start_io)
-    query_textbox.submit(start_research, **start_io)
-    conversation_dropdown.input(pick, inputs=[conversation_dropdown], outputs=view + [notice])
-    refresh_button.click(refresh, inputs=[conversation_dropdown], outputs=view + [notice, conversation_dropdown])
+    clear_recipient = dict(fn=lambda: "", inputs=None, outputs=[recipient_textbox])
+    # The Recipient box belongs to the conversation on screen: it is cleared whenever another one is shown.
+    run_button.click(start_research, **start_io).then(**clear_recipient)
+    query_textbox.submit(start_research, **start_io).then(**clear_recipient)
+    conversation_dropdown.input(pick, inputs=[conversation_dropdown], outputs=view + [notice]).then(**clear_recipient)
+    refresh_button.click(refresh, inputs=[conversation_dropdown], outputs=view + [notice, conversation_dropdown]).then(**clear_recipient)
     timer.tick(tick, inputs=[conversation_dropdown, shown_labels], outputs=view + [conversation_dropdown, shown_labels], show_progress="hidden")
     reply_io = dict(inputs=[answer_textbox, shown_ids], outputs=view + [notice, answer_textbox], concurrency_limit=None)
     submit_button.click(_reply("answer"), **reply_io)
@@ -191,8 +203,9 @@ with gr.Blocks(title="Deep Research") as ui:
     approve_button.click(_reply("approve_plan"), **reply_io)
     assume_button.click(_reply("assume"), **reply_io)
     cancel_button.click(cancel_research, inputs=[shown_ids], outputs=view + [notice], concurrency_limit=None)
-    approve_send_button.click(_send_decision(True), inputs=[shown_ids], outputs=view + [notice], concurrency_limit=None)
-    reject_send_button.click(_send_decision(False), inputs=[shown_ids], outputs=view + [notice], concurrency_limit=None)
+    send_io = dict(inputs=[shown_ids, recipient_textbox], outputs=view + [notice, recipient_textbox], concurrency_limit=None)
+    approve_send_button.click(_send_decision(True), **send_io)
+    reject_send_button.click(_send_decision(False), **send_io)
 
 if __name__ == "__main__":
     ui.launch(css=CSS, js=JS, theme=gr.themes.Base())

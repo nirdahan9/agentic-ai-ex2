@@ -43,7 +43,7 @@ cp .env.example .env        # set OPENAI_API_KEY; everything else is optional (s
 1. Type a research request and click **New research**.
 2. Answer the questions in the box under the report with **Submit answer**, or click **Proceed on assumptions**.
 3. At the plan, click **Approve plan**, or type the changes you want and click **Submit answer**.
-4. When the report is ready, the app offers to send it. Click **Approve send** or **Reject send**.
+4. When the report is ready, the app shows the send offer under it. Click **Approve send** or **Reject send**. To send to a different address, type it in the **Recipient** box before you approve; the message still goes out from the configured sender.
 5. **Cancel research** stops the research at any time.
 6. The **Conversation** list switches between conversations. Each conversation is also saved to `logs/<research_id>.json`.
 
@@ -77,7 +77,7 @@ The manager is a stronger model because it makes every orchestration decision. T
 | `HOW_MANY_SEARCHES` | no | Maximum searches in one plan and in one search batch (default 5) |
 | `MAX_SEARCHES`, `MAX_CLARIFICATION_ROUNDS`, `MAX_RETRIES`, `MAX_MANAGER_RUNS`, `MANAGER_MAX_TURNS`, `INNER_MAX_TURNS` | no | Run limits (see below) |
 | `EMAIL_MODE` | no | `simulate` (default: the message is shown, nothing is sent) or `send` |
-| `EMAIL_RECIPIENT` | no | Recipient of the report (default: `EMAIL_ADDRESS`, i.e. yourself). The model never chooses the recipient |
+| `EMAIL_RECIPIENT` | no | Default recipient of the report (default: `EMAIL_ADDRESS`, i.e. yourself). The user can type another address in the UI before approving; the model never chooses the recipient |
 | `EMAIL_ADDRESS`, `EMAIL_SMTP_SERVER`, `EMAIL_APP_PASSWORD` | only for `EMAIL_MODE=send` | SMTP sender (port 587, STARTTLS; Gmail needs an App Password) |
 | `RESEARCH_LOG_DIR` | no | Where each conversation's JSON log is saved (default `logs`) |
 
@@ -112,7 +112,7 @@ How limits are applied:
 ## Tests and acceptance scenarios
 
 ```bash
-.venv/bin/python -m pytest -q                       # 151 offline tests: scripted models, no API calls, no email
+.venv/bin/python -m pytest -q                       # 174 offline tests: scripted models, no API calls, no email
 .venv/bin/python scenarios/run_scenarios.py R1 R2   # real runs (paid: real LLM calls and web search)
 .venv/bin/python scenarios/run_scenarios.py M1 M2 M3   # real manager, labeled MOCK search results
 ```

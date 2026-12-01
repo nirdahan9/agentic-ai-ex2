@@ -85,6 +85,7 @@ class PendingSend(BaseModel):
     channel: str = Field(description="How the message would be delivered, e.g. email via SMTP or simulation.")
     mode: Literal["send", "simulate"]
     recipient: str
+    recipient_configured: bool = Field(default=True, description="False when no recipient is set in .env (in practice only in simulation; send mode requires a configured sender).")
     subject: str
     text_body: str
     html_body: str

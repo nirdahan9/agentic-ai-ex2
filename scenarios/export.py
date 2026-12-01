@@ -79,6 +79,10 @@ def export(log_path: Path, out_dir: Path, mock: bool) -> None:
     (out_dir / "report.md").write_text(report(log, mock), encoding="utf-8")
 
 
+_ANY_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+_TEST_DOMAIN = re.compile(r"@(?:[A-Za-z0-9-]+\.)*example(?:\.(?:com|org|net))?$", re.IGNORECASE)
+
+
 def redact_tree(folder: Path) -> int:
     """Replace the configured email addresses (sender/recipient from .env) with a placeholder in every
     evidence file, so personal data never reaches the repository. Returns the number of files changed."""
@@ -94,6 +98,8 @@ def redact_tree(folder: Path) -> int:
             continue
         text = path.read_text(encoding="utf-8")
         new = pattern.sub("<configured-email-address>", text) if pattern else text
+        # Any other real address (e.g. a recipient typed in the UI) is personal data too; test domains stay.
+        new = _ANY_EMAIL.sub(lambda m: m.group(0) if _TEST_DOMAIN.search(m.group(0)) else "<email-address>", new)
         if new != text:
             path.write_text(new, encoding="utf-8")
             changed += 1
