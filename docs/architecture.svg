@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#37474f"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c62828"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2e7d32"/>
+    </marker>
+    <style>
+      .box { stroke-width: 1.6; rx: 10; }
+      .t { font-size: 15px; font-weight: bold; fill: #102027; }
+      .s { font-size: 12.5px; fill: #263238; }
+      .m { font-size: 11.5px; fill: #455a64; }
+      .ln { stroke: #37474f; stroke-width: 1.6; fill: none; marker-end: url(#a); }
+      .stop { stroke: #c62828; stroke-width: 1.8; fill: none; stroke-dasharray: 6 4; marker-end: url(#b); }
+      .resume { stroke: #2e7d32; stroke-width: 1.8; fill: none; marker-end: url(#g); }
+    </style>
+  </defs>
+
+  <rect width="1200" height="780" fill="#ffffff"/>
+  <text x="600" y="32" text-anchor="middle" class="t" font-size="19">Deep Research — manager agent with tools, clarification points, pause and resume</text>
+
+  <!-- UI -->
+  <rect x="30" y="70" width="250" height="250" class="box" fill="#e3f2fd" stroke="#1565c0"/>
+  <text x="155" y="96" text-anchor="middle" class="t">Gradio UI (app.py)</text>
+  <text x="45" y="122" class="s">• New research · Conversation list</text>
+  <text x="45" y="144" class="s">• Submit answer · Proceed on</text>
+  <text x="58" y="162" class="s">assumptions · Approve plan</text>
+  <text x="45" y="184" class="s">• Approve send · Reject send</text>
+  <text x="45" y="206" class="s">• Cancel research (any time)</text>
+  <text x="45" y="228" class="s">• Status: working / waiting /</text>
+  <text x="58" y="246" class="s">completed / cancelled / failed</text>
+  <text x="45" y="268" class="s">• Tool-call log, counters</text>
+  <text x="45" y="296" class="m">refreshes the selected conversation</text>
+  <text x="45" y="311" class="m">every 1 s; runs are server tasks</text>
+
+  <!-- Session -->
+  <rect x="330" y="70" width="300" height="250" class="box" fill="#ede7f6" stroke="#4527a0"/>
+  <text x="480" y="96" text-anchor="middle" class="t">ResearchSession (per conversation)</text>
+  <text x="345" y="122" class="s">SessionRegistry: conversation_id → session</text>
+  <text x="345" y="146" class="s">start() · answer(research_id, question_id,</text>
+  <text x="358" y="164" class="s">kind, text) · decide_send() · cancel()</text>
+  <text x="345" y="188" class="s">• one run at a time (double-click refused)</text>
+  <text x="345" y="210" class="s">• resume = same manager history</text>
+  <text x="358" y="228" class="s">(to_input_list) + the user's reply</text>
+  <text x="345" y="250" class="s">• max_turns, manager-run limit, failures</text>
+  <text x="358" y="268" class="s">→ failed / cancelled + what is missing</text>
+  <text x="345" y="292" class="m">saves logs/&lt;research_id&gt;.json</text>
+  <text x="345" y="307" class="m">(state, decisions, full manager history)</text>
+
+  <!-- State -->
+  <rect x="680" y="70" width="490" height="250" class="box" fill="#fff8e1" stroke="#ef6c00"/>
+  <text x="925" y="96" text-anchor="middle" class="t">ResearchState (run context — the model never sees it)</text>
+  <text x="695" y="122" class="s">IDs · original and updated request · clarifications (with context)</text>
+  <text x="695" y="146" class="s">plan + plan_version · approved version / topics / research question</text>
+  <text x="695" y="170" class="s">findings (SearchOutcome) · sources S1..Sn (id, title, URL, query)</text>
+  <text x="695" y="194" class="s">pending question · pending send · report (+ version, cited IDs)</text>
+  <text x="695" y="218" class="s">usage counters + run limits · decision log (action, rationale)</text>
+  <text x="695" y="246" class="m">Gates enforced in code, inside the tools:</text>
+  <text x="695" y="266" class="s">• approval gate: search/write only on the approved plan version and topics</text>
+  <text x="695" y="286" class="s">• nothing runs while a question or a send decision is pending</text>
+  <text x="695" y="306" class="s">• limits · citation check: only received source IDs and URLs</text>
+
+  <!-- Manager -->
+  <rect x="230" y="380" width="740" height="140" class="box" fill="#e8f5e9" stroke="#2e7d32"/>
+  <text x="600" y="406" text-anchor="middle" class="t">Research manager agent (gpt-5.4) — decides every step</text>
+  <text x="245" y="432" class="s">Instructions: when to ask (A/B/C), what is sufficient, how to use answers, when to search again, when to finish.</text>
+  <text x="245" y="454" class="s">One tool call per turn (parallel_tool_calls=False); every call carries a short operational rationale.</text>
+  <text x="245" y="476" class="s">AskUserTurnGuard (on_llm_end): other calls in a turn with ask_user / send_report are blocked.</text>
+  <text x="245" y="496" class="s">tool_use_behavior: the run stops only when ask_user / send_report really created a pending item.</text>
+  <text x="245" y="512" class="m">Every tool result returns to the manager, which chooses the next tool and its parameters.</text>
+
+  <!-- Tools -->
+  <rect x="30" y="580" width="200" height="150" class="box" fill="#f5f5f5" stroke="#546e7a"/>
+  <text x="130" y="606" text-anchor="middle" class="t">plan_research</text>
+  <text x="42" y="630" class="s">→ Planner agent</text>
+  <text x="42" y="652" class="s">out: WebSearchPlan</text>
+  <text x="42" y="672" class="s">+ plan_version, approved</text>
+  <text x="42" y="694" class="m">new topic or changed</text>
+  <text x="42" y="710" class="m">question → needs point B</text>
+
+  <rect x="250" y="580" width="200" height="150" class="box" fill="#f5f5f5" stroke="#546e7a"/>
+  <text x="350" y="606" text-anchor="middle" class="t">search_web</text>
+  <text x="262" y="630" class="s">→ Search agent per query</text>
+  <text x="262" y="650" class="s">(hosted WebSearchTool),</text>
+  <text x="262" y="670" class="s">batch in parallel</text>
+  <text x="262" y="692" class="s">out: status per query,</text>
+  <text x="262" y="712" class="s">sources from URL citations</text>
+
+  <rect x="470" y="580" width="200" height="150" class="box" fill="#f5f5f5" stroke="#546e7a"/>
+  <text x="570" y="606" text-anchor="middle" class="t">write_report</text>
+  <text x="482" y="630" class="s">→ Writer agent</text>
+  <text x="482" y="652" class="s">out: ReportData (findings,</text>
+  <text x="482" y="672" class="s">conclusions, assumptions,</text>
+  <text x="482" y="692" class="s">limitations, gaps) + Sources</text>
+  <text x="482" y="712" class="m">list built by code</text>
+
+  <rect x="690" y="580" width="220" height="150" class="box" fill="#ffebee" stroke="#c62828"/>
+  <text x="800" y="606" text-anchor="middle" class="t">ask_user</text>
+  <text x="702" y="630" class="s">point A / B / C, 1–3 questions</text>
+  <text x="702" y="652" class="s">out: PendingQuestion</text>
+  <text x="702" y="672" class="s">(question ID by code; for B</text>
+  <text x="702" y="692" class="s">the plan + its version)</text>
+  <text x="702" y="714" class="s" fill="#c62828">STOP → wait for the user</text>
+
+  <rect x="930" y="580" width="240" height="150" class="box" fill="#ffebee" stroke="#c62828"/>
+  <text x="1050" y="606" text-anchor="middle" class="t">send_report</text>
+  <text x="942" y="630" class="s">→ Email agent drafts subject +</text>
+  <text x="942" y="650" class="s">text; HTML rendered by code</text>
+  <text x="942" y="672" class="s">out: PendingSend (channel,</text>
+  <text x="942" y="692" class="s">recipient, subject, content)</text>
+  <text x="942" y="714" class="s" fill="#c62828">STOP → approve / reject</text>
+
+  <!-- arrows -->
+  <path d="M280,170 L330,170" class="ln"/>
+  <path d="M630,170 L680,170" class="ln"/>
+  <path d="M480,320 L480,380" class="ln"/>
+  <text x="488" y="356" class="m">Runner.run_streamed(manager, history, context=state)</text>
+  <path d="M800,380 L880,320" class="ln"/>
+  <text x="850" y="356" class="m">tools read / update state</text>
+  <path d="M330,520 L130,580" class="ln"/>
+  <path d="M430,520 L350,580" class="ln"/>
+  <path d="M570,520 L570,580" class="ln"/>
+  <path d="M720,520 L800,580" class="ln"/>
+  <path d="M880,520 L1050,580" class="ln"/>
+  
+
+  <!-- stop and resume -->
+  <path d="M1050,730 L1050,748 L800,748" class="stop" style="marker-end:none"/>
+  <path d="M800,730 L800,748 L14,748 L14,300 L28,300" class="stop"/>
+  <text x="300" y="768" class="m" fill="#c62828">pending question / send → run stops, control returns to the UI (no search or write can run while waiting)</text>
+  <path d="M205,320 C205,350 330,350 360,322" class="resume"/>
+  <text x="138" y="364" class="m" fill="#2e7d32">reply (validated by research ID + question ID)</text>
+  <text x="138" y="378" class="m" fill="#2e7d32">→ same manager resumes with its history</text>
+</svg>

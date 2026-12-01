@@ -26,10 +26,10 @@ def _env_int(name: str, default: int, minimum: int) -> int:
 class RunLimits:
     max_searches: int = 15  # individual web searches (each query in a batch counts)
     max_clarification_rounds: int = 5  # every question that waits for the user, plan approval included
-    max_retries: int = 3  # re-running a query that failed or came back empty, or re-running a failed planner/writer
+    max_retries: int = 3  # re-running a query that failed or came back empty, or a failed planner/writer/email call
     max_manager_runs: int = 10  # the first run plus every resume after an answer
     manager_max_turns: int = 15  # model turns of the manager in one run
-    inner_max_turns: int = 4  # model turns of the planner, search or writer agent in one run
+    inner_max_turns: int = 4  # model turns of the planner, search, writer or email agent in one run
 
     @classmethod
     def from_env(cls) -> "RunLimits":
