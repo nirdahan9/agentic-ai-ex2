@@ -4,7 +4,7 @@ Assignment 2, Agentic AI course.
 
 **Submitted by:** Nir Dahan (ניר דהן), Liav Sarfati (ליאב צרפתי), Eden Malka (עדן מלכה)
 
-> Work in progress. The base is the Lab 4 Deep Research app. A research manager agent (`manager_agent.py`) now chooses between four tools (`research_tools.py`: `plan_research`, `search_web`, `write_report`, `ask_user`), each running one lab agent, instead of the fixed plan → search → write → email sequence. Answering questions in the UI, resume, run limits and the email send tool are added in later steps.
+> Work in progress (sections 1–4 implemented; the full README, run limits and documentation come with section 6). The base is the Lab 4 Deep Research app. A research manager agent (`manager_agent.py`) chooses between five tools (`research_tools.py`: `plan_research`, `search_web`, `write_report`, `ask_user`, `send_report`), each running at most one lab agent, instead of the fixed plan → search → write → email sequence. Email sending is simulated by default (`EMAIL_MODE=simulate`); see `.env.example`.
 
 ## Setup and run
 

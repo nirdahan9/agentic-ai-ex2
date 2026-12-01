@@ -7,7 +7,10 @@ the research does next; that is the manager's job.
 """
 
 import asyncio
+import html
 import json
+import os
+import re
 from datetime import date
 
 from agents import RunContextWrapper, Runner, function_tool
@@ -15,7 +18,8 @@ from agents.tool import default_tool_error_function
 from agents.items import MessageOutputItem
 from pydantic import BaseModel, Field
 
-from contracts import ClarificationQuestion, ClarificationRequest, PendingQuestion
+from contracts import ClarificationQuestion, ClarificationRequest, PendingQuestion, PendingSend
+from email_agent import EmailDraft, email_agent, render_html
 from planner_agent import WebSearchItem, WebSearchPlan, planner_agent, HOW_MANY_SEARCHES
 from research_state import ResearchState, normalize_topic
 from search_agent import SearchOutcome, search_agent
@@ -57,12 +61,17 @@ def _pending_block(ctx: RunContextWrapper[ResearchState], action: str, rationale
     if getattr(ctx, "tool_call_id", None) in state.blocked_call_ids:
         return _refuse(
             state, action, rationale, input_summary, "blocked",
-            f"{action} was requested in the same turn as ask_user; it cannot run before the user answers.",
+            f"{action} was requested in the same turn as a call that waits for the user (ask_user or send_report); it cannot run.",
         )
     if state.pending_question is not None:
         return _refuse(
             state, action, rationale, input_summary, "blocked",
             f"Question {state.pending_question.question_id} is waiting for the user's answer; {action} cannot run until it is answered.",
+        )
+    if state.pending_send is not None:
+        return _refuse(
+            state, action, rationale, input_summary, "blocked",
+            f"Message {state.pending_send.send_id} is waiting for the user's send decision; {action} cannot run now.",
         )
     return None
 
@@ -96,7 +105,7 @@ def _limit_reached(state: ResearchState, action: str, rationale: str, input_summ
 
 
 def _check_retry(state: ResearchState, action: str, rationale: str, input_summary: str) -> str | None:
-    """A planner/writer call right after that tool failed is a retry; retries are limited per research."""
+    """A planner/writer/email call right after that tool failed is a retry; retries are limited per research."""
     if action not in state.failed_actions:
         return None
     if state.usage.retries >= state.limits.max_retries:
@@ -289,6 +298,161 @@ def _findings_for_writer(state: ResearchState) -> str:
     return "\n\n".join(blocks)
 
 
+_BRACKETS = re.compile(r"\[([^\[\]]*)\]")
+_SOURCE_ID = re.compile(r"\bS\d+\b")
+_VALID_GROUP = re.compile(r"^\s*S\d+(?:\s*[,;]\s*S\d+)*\s*$")
+_LEFTOVER_URL = re.compile(r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.|\bmailto:)[^\s<>\"]+", re.IGNORECASE)
+_LINK_TARGET = re.compile(r"\]\(\s*<?([^)\s>]+)")  # Markdown link targets, e.g. [text](//host/x)
+
+
+def cited_source_ids(text: str) -> list[str]:
+    """Every source ID (a whole token such as S3) inside square brackets ([S3], [S3, S5], [S3][S5], also
+    malformed groups such as [S1–S9]), in order of first appearance."""
+    ids: list[str] = []
+    for group in _BRACKETS.findall(text):
+        for source_id in _SOURCE_ID.findall(group):
+            if source_id not in ids:
+                ids.append(source_id)
+    return ids
+
+
+_URL_CONTINUES = re.compile(r"[A-Za-z0-9/\-_%?=&#~+@]|[.,;:](?=[A-Za-z0-9/])")
+_HREF = re.compile(r'(?:href|src)="([^"]*)"')
+
+
+def _neutralize_source_lines(text: str, received_urls: set[str], received_text: set[str]) -> str:
+    """In lines that carry a received URL (the code-built Sources list and its copies), blank out the saved
+    titles and queries: they may contain host names or brackets, and they were received, not written."""
+    items = sorted((t for t in received_text if t), key=len, reverse=True)
+    lines = []
+    for line in text.split("\n"):
+        if items and any(url in line for url in received_urls):
+            # Received URLs are protected by placeholders, so blanking a title never cuts into a URL; anything
+            # glued to a received URL (an invented deep link) is restored with it and still checked.
+            protected = sorted((u for u in received_urls if u in line), key=len, reverse=True)
+            for n, url in enumerate(protected):
+                line = line.replace(url, f"\x00{n}\x00")
+            for item in items:
+                line = line.replace(item, " ")
+            for n, url in enumerate(protected):
+                line = line.replace(f"\x00{n}\x00", url)
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def urls_in(text: str, received_urls: set[str] | frozenset = frozenset()) -> list[str]:
+    """Links in the text that are not received URLs, compared exactly.
+
+    Every scheme://, www. or mailto: token must be exactly a received URL (an invented deep link that only
+    starts with a received URL is caught), and every link target the Markdown renders to (inline,
+    reference-style, autolinks) must be a received URL."""
+    from email_agent import render_html  # the same renderer that builds the HTML part that is sent
+
+    text = html.unescape(text)
+    found: list[str] = []
+    for match in _LEFTOVER_URL.finditer(text):
+        start = match.start()
+        exact = max((u for u in received_urls if text.startswith(u, start)), key=len, default=None)
+        if exact is not None and not _URL_CONTINUES.match(text, start + len(exact)):
+            continue
+        token = match.group(0).rstrip(".,;:)*_'`]")
+        if token not in found:
+            found.append(token)
+    for target in (html.unescape(t) for t in _HREF.findall(render_html(text))):
+        if target not in received_urls and target not in found:
+            found.append(target)
+    return found
+
+
+def check_citations(text: str, allowed_ids: set[str], received_urls: set[str],
+                    received_text: set[str] | frozenset = frozenset(), user_text: set[str] | frozenset = frozenset()) -> list[str]:
+    """Problems that make a report (or a message) refer to something the research did not receive.
+
+    received_text: titles and queries of saved sources, ignored only on lines that carry a received URL.
+    user_text: text the user wrote (e.g. assumptions), which is not model output and is ignored."""
+    problems = []
+    text = html.unescape(text)
+    for item in sorted((t for t in user_text if t), key=len, reverse=True):
+        text = text.replace(item, " ")
+    text = _neutralize_source_lines(text, set(received_urls), set(received_text))
+    malformed = [g for g in _BRACKETS.findall(text) if _SOURCE_ID.search(g) and not _VALID_GROUP.match(g)]
+    if malformed:
+        problems.append(f"uses citation forms that cannot be checked (cite each ID, e.g. [S1][S2]): {malformed[:5]}")
+    unknown = [i for i in cited_source_ids(text) if i not in allowed_ids]
+    if unknown:
+        problems.append(f"cites source IDs that were not given to it: {unknown}")
+    invented = urls_in(text, set(received_urls))
+    if invented:
+        problems.append(f"contains links that the search did not return: {invented[:5]}")
+    return problems
+
+
+_CODE_SECTIONS = re.compile(
+    r"^(#{1,6})\s*(assumptions|limitations|information gaps|sources|references|bibliography)\s*:?\s*$", re.IGNORECASE
+)
+_HEADING = re.compile(r"^(#{1,6})\s")
+_FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+
+
+def strip_code_sections(markdown: str) -> tuple[str, list[str]]:
+    """Remove sections the code adds itself, only when the heading is exactly one of those titles (so
+    "Sources of renewable energy" is kept), ignoring anything inside fenced code blocks."""
+    kept, removed = [], []
+    in_fence, skipping_level = False, None
+    for line in markdown.split("\n"):
+        if _FENCE.match(line):
+            in_fence = not in_fence
+        heading = None if in_fence else _HEADING.match(line)
+        if heading and skipping_level is not None and len(heading.group(1)) <= skipping_level:
+            skipping_level = None
+        reserved = None if in_fence else _CODE_SECTIONS.match(line)
+        if reserved and skipping_level is None:
+            skipping_level = len(reserved.group(1))
+            removed.append(reserved.group(2))
+            continue
+        if skipping_level is None:
+            kept.append(line)
+    return "\n".join(kept).rstrip(), removed
+
+
+def _received_text(state: ResearchState) -> set[str]:
+    return {src.title for src in state.sources.values()} | {src.query for src in state.sources.values()}
+
+
+def _user_text(state: ResearchState) -> set[str]:
+    return {c.answer for c in state.clarifications if c.answer}
+
+
+def _report_text(report: ReportData) -> str:
+    body, _ = strip_code_sections(report.markdown_report)
+    return "\n".join([report.short_summary, body, *report.findings, *report.conclusions,
+                      *report.assumptions, *report.limitations, *report.information_gaps, *report.follow_up_questions])
+
+
+def compose_report(state: ResearchState, report: ReportData, cited: list[str]) -> ReportData:
+    """Add the sections the code is responsible for: assumptions (including the user's), limitations,
+    information gaps, and the sources list built only from saved, actually received sources."""
+    assumptions = list(report.assumptions)
+    for c in state.clarifications:
+        if c.kind == "assume":
+            note = f" ({c.answer})" if c.answer else ""
+            assumptions.append(f"The user asked to proceed on explicit assumptions for: {'; '.join(c.questions)}{note}.")
+    def section(title: str, items: list[str]) -> str:
+        return f"## {title}\n\n" + ("\n".join(f"- {item}" for item in items) if items else "- None stated.")
+    sources = "\n".join(
+        f"- [{sid}] {state.sources[sid].title} — {state.sources[sid].url} (query: \"{state.sources[sid].query}\")" for sid in cited
+    )
+    body, _ = strip_code_sections(report.markdown_report)
+    markdown = "\n\n".join([
+        body,
+        section("Assumptions", assumptions),
+        section("Limitations", report.limitations),
+        section("Information gaps", report.information_gaps),
+        "## Sources\n\n" + sources,
+    ])
+    return report.model_copy(update={"assumptions": assumptions, "markdown_report": markdown})
+
+
 @function_tool(failure_error_function=_log_rejected_call("write_report"))
 async def write_report(ctx: RunContextWrapper[ResearchState], research_question: str, focus_notes: str, rationale: str) -> str:
     """Write (or rewrite) the report by running the writer agent on the successful findings in the approved scope.
@@ -323,11 +487,27 @@ async def write_report(ctx: RunContextWrapper[ResearchState], research_question:
     except Exception as exc:  # noqa: BLE001
         state.failed_actions.add("write_report")
         return _refuse(state, "write_report", rationale, input_summary, "failed", f"Writer failed: {type(exc).__name__}: {exc}")
+    allowed = {s.source_id for o in state.outcomes if o.status == "success" and state.in_approved_scope(o.topic) for s in o.sources}
+    text = _report_text(report)
+    problems = check_citations(text, allowed, {src.url for src in state.sources.values()}, _received_text(state), _user_text(state))
+    cited = cited_source_ids(text)
+    if not cited:
+        problems.append("cites no source at all")
+    if problems:
+        state.failed_actions.add("write_report")
+        return _refuse(
+            state, "write_report", rationale, input_summary, "failed",
+            "The report was rejected because it " + "; and it ".join(problems) + ". Write it again citing only the given source IDs and no URLs.",
+        )
     state.failed_actions.discard("write_report")
-    state.report = report
+    state.report = compose_report(state, report, cited)
+    state.report_cited_ids = cited
+    state.report_version += 1
     state.report_after_clarifications = len(state.clarifications)
-    state.log_decision("write_report", rationale, input_summary, f"summary={report.short_summary!r}", "ok")
-    return report.model_dump_json()
+    _, stripped = strip_code_sections(report.markdown_report)
+    note = f"; removed writer sections {stripped} (added by code)" if stripped else ""
+    state.log_decision("write_report", rationale, input_summary, f"v{state.report_version}; cites {cited}{note}; summary={report.short_summary!r}", "ok")
+    return state.report.model_dump_json()
 
 
 @function_tool(failure_error_function=_log_rejected_call("ask_user"))
@@ -352,9 +532,11 @@ async def ask_user(
     state = ctx.context
     input_summary = f"point={point}; questions={[q.text for q in questions]}"
     if getattr(ctx, "tool_call_id", None) in state.blocked_call_ids:
-        return _refuse(state, "ask_user", rationale, input_summary, "blocked", "Only one ask_user call per turn is allowed.")
+        return _refuse(state, "ask_user", rationale, input_summary, "blocked", "Another call that waits for the user (ask_user or send_report) came first in this turn.")
     if state.pending_question is not None:
         return _refuse(state, "ask_user", rationale, input_summary, "blocked", f"Question {state.pending_question.question_id} is already waiting for an answer.")
+    if state.pending_send is not None:
+        return _refuse(state, "ask_user", rationale, input_summary, "blocked", f"Message {state.pending_send.send_id} is waiting for the user's send decision.")
     if point == "A" and state.plan is not None:
         return _refuse(state, "ask_user", rationale, input_summary, "blocked", "Point A is only for before the plan is formed; a plan already exists. Use point B to change the plan.")
     if point == "B" and state.plan is None:
@@ -397,6 +579,66 @@ async def ask_user(
     return pending.model_dump_json()
 
 
+def email_settings() -> tuple[str, str, str]:
+    """(mode, recipient, channel) from .env. The model never chooses the recipient."""
+    mode = (os.getenv("EMAIL_MODE") or "simulate").strip().lower()
+    mode = "send" if mode == "send" else "simulate"
+    recipient = (os.getenv("EMAIL_RECIPIENT") or "").strip() or (os.getenv("EMAIL_ADDRESS") or "").strip()
+    if mode == "send":
+        channel = f"Email via SMTP ({os.getenv('EMAIL_SMTP_SERVER') or 'server not configured'}) from {os.getenv('EMAIL_ADDRESS') or 'sender not configured'}"
+    else:
+        channel = "Email — SIMULATION (the message is shown, nothing is sent)"
+    return mode, recipient, channel
+
+
+@function_tool(failure_error_function=_log_rejected_call("send_report"))
+async def send_report(ctx: RunContextWrapper[ResearchState], rationale: str) -> str:
+    """Prepare the current report as an email and stop the run until the user approves or rejects sending it.
+
+    This tool never sends anything itself. It runs the email agent to draft the message, then the UI
+    shows the channel, recipient, subject and final content; only the user's explicit approval sends
+    it (or shows it, in simulation mode). Calling this tool ends the current manager run.
+    Returns a PendingSend as JSON.
+
+    Args:
+        rationale: One short sentence: why offering to send the report is the right next action.
+    """
+    state = ctx.context
+    input_summary = f"report v{state.report_version}"
+    if blocked := _pending_block(ctx, "send_report", rationale, input_summary):
+        return blocked
+    if not state.report_is_current:
+        return _refuse(state, "send_report", rationale, input_summary, "blocked", "There is no current report to send; write the report first.")
+    if any(record.report_version == state.report_version for record in state.sends):
+        return _refuse(state, "send_report", rationale, input_summary, "blocked", f"Report version {state.report_version} was already offered for sending; finish now.")
+    mode, recipient, channel = email_settings()
+    if mode == "send" and not recipient:
+        return _refuse(state, "send_report", rationale, input_summary, "failed", "No recipient is configured (EMAIL_RECIPIENT or EMAIL_ADDRESS in .env); the report stays in the UI.")
+    if refused := _check_retry(state, "send_report", rationale, input_summary):
+        return refused
+    try:
+        result = await _run_inner(state, email_agent, state.report.markdown_report)
+        draft = EmailDraft.model_validate(result.final_output)
+    except Exception as exc:  # noqa: BLE001
+        state.failed_actions.add("send_report")
+        return _refuse(state, "send_report", rationale, input_summary, "failed", f"Email agent failed: {type(exc).__name__}: {exc}")
+    cited = set(state.report_cited_ids)
+    received = {src.url for src in state.sources.values()}
+    problems = check_citations("\n".join([draft.subject, draft.text_body]), cited, received, _received_text(state), _user_text(state))
+    if problems:
+        state.failed_actions.add("send_report")
+        return _refuse(state, "send_report", rationale, input_summary, "failed", "The email draft was rejected because it " + "; and it ".join(problems) + ".")
+    state.failed_actions.discard("send_report")
+    pending = PendingSend(
+        research_id=state.research_id, send_id=f"m-{uuid.uuid4().hex[:8]}", report_version=state.report_version,
+        channel=channel, mode=mode, recipient=recipient or "(no recipient configured — simulation only)",
+        subject=draft.subject, text_body=draft.text_body, html_body=render_html(draft.text_body),
+    )
+    state.pending_send = pending
+    state.log_decision("send_report", rationale, input_summary, f"waiting for send decision on {pending.send_id} ({mode}, to {pending.recipient})", "ok")
+    return pending.model_dump_json()
+
+
 def render_plan(state: ResearchState) -> str:
     plan = state.plan
     lines = [f"**Plan version {state.plan_version}**", f"Research question: {plan.research_question}", "Topics: " + "; ".join(plan.topics), "Proposed searches:"]
@@ -404,7 +646,7 @@ def render_plan(state: ResearchState) -> str:
     return "\n".join(lines)
 
 
-RESEARCH_TOOLS = [plan_research, search_web, write_report, ask_user]
+RESEARCH_TOOLS = [plan_research, search_web, write_report, ask_user, send_report]
 
 
 def tool_catalog() -> list[dict]:

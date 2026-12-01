@@ -1,34 +1,33 @@
-from agents import Agent, function_tool, ModelSettings
-from messenger import send_email, push
+from agents import Agent
+from markdown_it import MarkdownIt
+from pydantic import BaseModel, Field
 import os
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
 MODEL_NAME = os.getenv("DEFAULT_MODEL_NAME") or "gpt-5.4-mini"
-USE_EMAIL = os.getenv("USE_EMAIL", "true").lower() == "true"
 
-settings = ModelSettings(tool_choice="required")
 
-@function_tool
-def send_email_tool(subject: str, text_body: str, html_body: str) -> str:
-    """
-    Send out an email with the given subject and body
-    
-    Args:
-        subject: The subject of the email
-        text_body: The body of the email as plain text
-        html_body: The HTML body of the email
-    """
-    if USE_EMAIL:
-        send_email(subject, text_body, html_body)
-    else:
-        push(f"Subject: {subject}\n\n{text_body}")
-    return "Email sent successfully"
+class EmailDraft(BaseModel):
+    """What the email agent prepares. The HTML part is rendered by code from text_body, so the content the
+    user approves is exactly the content that is sent."""
+
+    subject: str = Field(description="A short, descriptive subject line.")
+    text_body: str = Field(description="The full email body in Markdown (headings, lists, bold), with the report's content.")
+
+
+_MARKDOWN = MarkdownIt("commonmark", {"html": False})  # raw HTML in the text is escaped, not passed through
+
+
+def render_html(text_body: str) -> str:
+    """The HTML part of the email, derived deterministically from the approved text."""
+    return f'<div style="font-family: Arial, sans-serif; line-height: 1.5; max-width: 820px">{_MARKDOWN.render(text_body)}</div>'
 
 
 INSTRUCTIONS = """
-You are provided with a detailed report. Use your tool to send an email, converting the report into
-a clean, well presented HTML email with an appropriate subject line.
+You are provided with a detailed report. Turn it into a clean, well presented email: a subject line and a
+body in Markdown (the HTML version is generated from your Markdown). Keep the content, the citation IDs
+and the Sources section exactly as given: do not add, remove or change any source or URL.
 """
 
-email_agent = Agent(name="Email Agent", instructions=INSTRUCTIONS, tools=[send_email_tool], model=MODEL_NAME, model_settings=settings)
+email_agent = Agent(name="Email Agent", instructions=INSTRUCTIONS, model=MODEL_NAME, output_type=EmailDraft)

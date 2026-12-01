@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from typing import Literal
 
-from contracts import Clarification, DecisionRecord, PendingQuestion, UsageCounters
+from contracts import Clarification, DecisionRecord, PendingQuestion, PendingSend, SendRecord, UsageCounters
 from planner_agent import WebSearchPlan
 from run_limits import DEFAULT_LIMITS, RunLimits
 from search_agent import SearchOutcome, Source
@@ -45,8 +45,12 @@ class ResearchState:
     sources: dict[str, Source] = field(default_factory=dict)  # source_id -> Source
     pending_question: PendingQuestion | None = None
     report: ReportData | None = None
+    report_version: int = 0  # increases with every report the writer produces
+    report_cited_ids: list[str] = field(default_factory=list)  # source IDs the current report cites
+    pending_send: PendingSend | None = None
+    sends: list[SendRecord] = field(default_factory=list)
     decisions: list[DecisionRecord] = field(default_factory=list)
-    # Tool call IDs the manager emitted in the same model turn as ask_user; code refuses to run them.
+    # Tool call IDs the manager emitted in the same model turn as a waiting call (ask_user or send_report); code refuses to run them.
     blocked_call_ids: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:

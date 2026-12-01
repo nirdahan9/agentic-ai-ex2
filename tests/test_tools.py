@@ -15,13 +15,14 @@ PLAN = WebSearchPlan.model_validate({
 })
 
 REPORT = ReportData(
-    short_summary="s", findings=["f [S1]"], conclusions=["c"], limitations=["l"], markdown_report="# Report", follow_up_questions=[],
+    short_summary="s", findings=["f [S1]"], conclusions=["c"], assumptions=["a"], limitations=["l"], information_gaps=["g"],
+    markdown_report="# Report\n\nFinding [S1].", follow_up_questions=[],
 )
 
 
-def test_tool_catalog_has_four_documented_tools_with_rationale():
+def test_tool_catalog_has_five_documented_tools_with_rationale():
     catalog = {t["name"]: t for t in tool_catalog()}
-    assert set(catalog) == {"plan_research", "search_web", "write_report", "ask_user"}
+    assert set(catalog) == {"plan_research", "search_web", "write_report", "ask_user", "send_report"}
     for tool in catalog.values():
         assert tool["description"].strip()
         assert "rationale" in tool["input_schema"]["required"]
@@ -110,7 +111,8 @@ async def test_write_report_needs_findings_and_cites_saved_sources(inner_runner)
     writer_input = fake.calls[0][1]
     assert "[S1] Page A - https://a.example/x" in writer_input and "higher education only" in writer_input
     assert "query b" not in writer_input  # failed searches are not findings
-    assert state.report == REPORT
+    assert state.report.findings == REPORT.findings and state.report_version == 1
+    assert "[S1] Page A — https://a.example/x (query: \"query a\")" in state.report.markdown_report
 
 
 def test_ask_user_schema_bounds_questions():

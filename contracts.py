@@ -73,3 +73,30 @@ class UsageCounters(BaseModel):
         self.requests += getattr(usage, "requests", 0) or 0
         self.input_tokens += getattr(usage, "input_tokens", 0) or 0
         self.output_tokens += getattr(usage, "output_tokens", 0) or 0
+
+
+class PendingSend(BaseModel):
+    """A prepared message waiting for the user's approval. Nothing is sent before the user approves."""
+
+    research_id: str
+    send_id: str
+    report_version: int
+    channel: str = Field(description="How the message would be delivered, e.g. email via SMTP or simulation.")
+    mode: Literal["send", "simulate"]
+    recipient: str
+    subject: str
+    text_body: str
+    html_body: str
+
+
+class SendRecord(BaseModel):
+    """What happened to a prepared message."""
+
+    send_id: str
+    report_version: int
+    channel: str
+    recipient: str
+    subject: str
+    decision: Literal["approved", "rejected", "cancelled"]
+    result: Literal["sent", "simulated", "failed", "not_sent"]
+    error: str = ""

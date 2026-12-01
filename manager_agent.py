@@ -6,7 +6,7 @@ from agents import Agent, AgentHooks, FunctionToolResult, ModelSettings, RunCont
 from agents.items import ModelResponse
 from dotenv import load_dotenv
 
-from contracts import PendingQuestion
+from contracts import PendingQuestion, PendingSend
 from research_state import ResearchState
 from research_tools import RESEARCH_TOOLS
 
@@ -23,6 +23,8 @@ call at a time. After every tool result, look at the whole situation again and c
 - write_report: write the report from all successful findings collected so far.
 - ask_user: ask the user one to three focused questions. This pauses the research until the user
   answers; you will receive the answer in a later turn.
+- send_report: prepare the current report as an email for the user to approve or reject. It never
+  sends by itself and it ends your run; the user decides in the UI. It is not a clarification.
 Every tool takes a `rationale`: one short operational sentence explaining why this action is the
 right next step (for example "Request does not say schools or higher education; this changes every
 query"). Do not include your internal reasoning, only the operational reason.
@@ -91,34 +93,51 @@ and state in focus_notes which parts are missing because of the limit; otherwise
 explanation of what was completed and what is missing. A limit never replaces the user's approval.
 
 ## When to finish
-Call write_report when the findings are sufficient. After the report is written, finish with one
-short sentence saying the report is ready. If you cannot make progress (repeated failures, nothing
+Call write_report when the findings are sufficient. If write_report is rejected because of citations,
+write it again (it counts as a retry). After a report is written, call send_report once, on its own,
+to offer sending it; the report stays visible whether or not it is sent. If send_report is refused,
+finish with one short sentence saying the report is ready. If you cannot make progress (repeated failures, nothing
 left to try), finish with a short explanation of what was completed and what is missing instead of
 pretending the research succeeded.
 """
 
+WAITING_TOOLS = ("ask_user", "send_report")  # tools that stop the run and wait for the user
+
+
 class AskUserTurnGuard(AgentHooks[ResearchState]):
     """Runs after each manager model response and before any of its tool calls execute.
 
-    If the response contains ask_user, every other call in that response (and any extra ask_user call)
-    is marked as blocked, so the tools refuse them. A search emitted together with a clarification
-    request therefore never runs, regardless of call order or concurrency.
+    If the response contains a waiting tool (ask_user or send_report), every other call in that
+    response is marked as blocked, so the tools refuse them. A search emitted together with a
+    clarification request or a send offer therefore never runs, regardless of call order or concurrency.
     """
 
     async def on_llm_end(self, context: RunContextWrapper[ResearchState], agent: Agent, response: ModelResponse) -> None:
         calls = [item for item in response.output if getattr(item, "type", None) == "function_call"]
-        ask_calls = [c for c in calls if c.name == "ask_user"]
-        if ask_calls:
-            context.context.blocked_call_ids.update(c.call_id for c in calls if c is not ask_calls[0])
+        waiting = [c for c in calls if c.name in WAITING_TOOLS]
+        if waiting:
+            context.context.blocked_call_ids.update(c.call_id for c in calls if c is not waiting[0])
 
 
 def stop_when_question_is_pending(
     context: RunContextWrapper[ResearchState], tool_results: list[FunctionToolResult]
 ) -> ToolsToFinalOutputResult:
-    """Tool-use policy: end the run (return control to the UI) only when ask_user created a pending question.
+    """Tool-use policy: end the run (return control to the UI) only when ask_user created a pending
+    question or send_report created a pending send.
 
-    A refused or invalid ask_user call goes back to the manager like any other tool result.
+    A refused or invalid call goes back to the manager like any other tool result.
     """
+    pending_send = context.context.pending_send
+    if pending_send is not None:
+        for result in tool_results:
+            if result.tool.name != "send_report":
+                continue
+            try:
+                created_send = PendingSend.model_validate_json(str(result.output))
+            except ValueError:
+                continue
+            if created_send.send_id == pending_send.send_id:
+                return ToolsToFinalOutputResult(is_final_output=True, final_output=result.output)
     pending = context.context.pending_question
     if pending is not None:
         for result in tool_results:
@@ -141,6 +160,6 @@ manager_agent = Agent(
     # Ask the model for one tool call per turn; AskUserTurnGuard enforces the rule in code if it does not comply.
     model_settings=ModelSettings(parallel_tool_calls=False),
     hooks=AskUserTurnGuard(),
-    # A successful ask_user ends the run: control goes back to the UI until the user answers.
+    # A successful ask_user or send_report ends the run: control goes back to the UI until the user decides.
     tool_use_behavior=stop_when_question_is_pending,
 )

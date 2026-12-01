@@ -15,7 +15,7 @@ ASK = dict(point="A", context="Your request is broad.", questions=[{"text": "Sch
 
 
 def test_manager_configuration():
-    assert {t.name for t in manager_agent.tools} == {"plan_research", "search_web", "write_report", "ask_user"}
+    assert {t.name for t in manager_agent.tools} == {"plan_research", "search_web", "write_report", "ask_user", "send_report"}
     assert manager_agent.handoffs == []
     assert manager_agent.tool_use_behavior is stop_when_question_is_pending
     assert isinstance(manager_agent.hooks, AskUserTurnGuard)
@@ -60,7 +60,7 @@ async def test_path_is_chosen_by_the_manager_not_by_code(inner_runner):
     assert [d.action for d in state.decisions] == ["plan_research", "search_web", "write_report"]
     assert [d.rationale for d in state.decisions] == ["request is specific", "plan ready", "all topics covered"]
     assert [name for name, _ in inner.calls] == ["Planner Agent", "Search Agent", "Search Agent", "Writer Agent"]
-    assert state.report == REPORT
+    assert state.report.findings == REPORT.findings and state.report_cited_ids == ["S1"]
 
     # A different script gives a different path with the same code: the manager asks first.
     model = ScriptedModel([[tool_call("ask_user", "c1", **ASK)]])

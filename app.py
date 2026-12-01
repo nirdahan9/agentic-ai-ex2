@@ -48,7 +48,8 @@ def _ids(session: ResearchSession | None) -> dict:
     pending = session.state.pending_question
     return {"conversation_id": session.conversation_id, "research_id": session.state.research_id,
             "question_id": pending.question_id if pending else None,
-            "plan_version": pending.plan_version if pending else None}
+            "plan_version": pending.plan_version if pending else None,
+            "send_id": session.state.pending_send.send_id if session.state.pending_send else None}
 
 
 def _view(session: ResearchSession | None):
@@ -99,6 +100,19 @@ def _reply(kind: str):
     return handler
 
 
+def _send_decision(approve: bool):
+    async def handler(shown: dict):
+        session = REGISTRY.get((shown or {}).get("conversation_id"))
+        if session is None:
+            return (*_view(None), _notice("Pick a conversation first."))
+        try:
+            await session.decide_send(shown.get("research_id"), shown.get("send_id"), approve)
+            return (*_view(session), _notice("Send approved." if approve else "Send rejected; the report stays here."))
+        except InvalidReply as error:
+            return (*_view(session), _notice(str(error)))
+    return handler
+
+
 async def cancel_research(shown: dict):
     session = REGISTRY.get((shown or {}).get("conversation_id"))
     if session is None:
@@ -143,6 +157,9 @@ with gr.Blocks(title="Deep Research") as ui:
             approve_button = gr.Button("Approve plan")
             assume_button = gr.Button("Proceed on assumptions")
             cancel_button = gr.Button("Cancel research", variant="stop")
+        with gr.Row():
+            approve_send_button = gr.Button("Approve send")
+            reject_send_button = gr.Button("Reject send")
 
     with gr.Accordion("Tool-call log (action, rationale, input, output, status)", open=False):
         tool_log = gr.Markdown()
@@ -174,6 +191,8 @@ with gr.Blocks(title="Deep Research") as ui:
     approve_button.click(_reply("approve_plan"), **reply_io)
     assume_button.click(_reply("assume"), **reply_io)
     cancel_button.click(cancel_research, inputs=[shown_ids], outputs=view + [notice], concurrency_limit=None)
+    approve_send_button.click(_send_decision(True), inputs=[shown_ids], outputs=view + [notice], concurrency_limit=None)
+    reject_send_button.click(_send_decision(False), inputs=[shown_ids], outputs=view + [notice], concurrency_limit=None)
 
 if __name__ == "__main__":
     ui.launch(css=CSS, js=JS, theme=gr.themes.Base())

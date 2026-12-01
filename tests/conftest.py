@@ -128,3 +128,12 @@ def _logs_to_tmp(tmp_path, monkeypatch):
     """Session logs written during tests go to a temporary directory, never to ./logs."""
     import research_manager
     monkeypatch.setattr(research_manager, "LOG_DIR", tmp_path / "logs")
+
+
+@pytest.fixture(autouse=True)
+def _email_settings_pinned(monkeypatch):
+    """Email tests never depend on the developer's .env and can never reach a real SMTP server."""
+    monkeypatch.setenv("EMAIL_MODE", "simulate")
+    monkeypatch.setenv("EMAIL_RECIPIENT", "")
+    monkeypatch.setenv("EMAIL_ADDRESS", "tester@example.com")
+    monkeypatch.setenv("EMAIL_SMTP_SERVER", "")
